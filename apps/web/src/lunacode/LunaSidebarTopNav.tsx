@@ -1,12 +1,5 @@
 import { Link, useLocation } from "@tanstack/react-router";
-import {
-  BotIcon,
-  Clock3Icon,
-  KanbanSquareIcon,
-  LayoutGridIcon,
-  PlusIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { BotIcon, KanbanSquareIcon, LayoutGridIcon, PlusIcon, WorkflowIcon } from "lucide-react";
 
 import { useSidebar } from "../components/ui/sidebar";
 import { cn } from "~/lib/utils";
@@ -53,14 +46,6 @@ export function LunaSidebarTopNav() {
             ? { text: `${overview.counts.running}`, tone: "info" as const }
             : null,
       icon: LayoutGridIcon,
-    },
-    {
-      key: "scheduled",
-      label: "定时",
-      to: "/settings/scheduled-tasks" as const,
-      active: pathname === "/settings/scheduled-tasks",
-      badge: null,
-      icon: Clock3Icon,
     },
     {
       key: "agents",
