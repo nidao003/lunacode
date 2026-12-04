@@ -271,11 +271,56 @@ print(f"CFBundleIdentifier={bid} | CFBundleDisplayName={dname} | Version={ver} |
   )"
   echo "  $plist_summary"
 
-  if [[ -e "$app_path/Contents/Resources/app-update.yml" ]]; then
-    echo "ERROR: Unexpected app-update.yml present in $app_path/Contents/Resources/" >&2
-    exit 1
+  local app_update_yml="$app_path/Contents/Resources/app-update.yml"
+  if [[ ! -e "$app_update_yml" ]]; then
+    echo "  Update isolation OK (no app-update.yml)."
+  else
+    local update_summary
+    update_summary="$(
+      LUNACODE_EXPECTED_UPDATE_REPO="${LUNACODE_DESKTOP_UPDATE_REPOSITORY:-nidao003/lunacode}" \
+      python3 - "$app_update_yml" <<'PY'
+import os, sys
+
+yml_path = sys.argv[1]
+with open(yml_path, "r", encoding="utf-8") as fh:
+    raw = fh.read()
+
+data = {}
+for line in raw.splitlines():
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or ":" not in stripped:
+        continue
+    k, v = stripped.split(":", 1)
+    k = k.strip()
+    v = v.strip()
+    if len(v) >= 2 and ((v[0] == v[-1] == '"') or (v[0] == v[-1] == "'")):
+        v = v[1:-1]
+    data[k] = v
+
+expected = os.environ.get("LUNACODE_EXPECTED_UPDATE_REPO", "nidao003/lunacode").strip()
+parts = expected.split("/")
+if len(parts) != 2 or not parts[0] or not parts[1]:
+    print(f"ERROR: Invalid expected update repository {expected!r}; actual app-update.yml:\n{raw}", file=sys.stderr)
+    sys.exit(1)
+expected_owner, expected_repo = parts
+
+provider = data.get("provider", "")
+owner = data.get("owner", "")
+repo = data.get("repo", "")
+actual_repo = f"{owner}/{repo}"
+
+if provider != "github" or actual_repo.lower() == "pingdotgg/t3code" or owner != expected_owner or repo != expected_repo:
+    print(
+        f"ERROR: Unexpected app-update.yml target (expected provider='github', repo={expected!r}); actual contents:\n{raw}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+
+print(f"app-update.yml: provider={provider}, repo={actual_repo}; isolated from pingdotgg/t3code")
+PY
+    )"
+    echo "  Update isolation OK ($update_summary)."
   fi
-  echo "  Update isolation OK (no app-update.yml)."
 
   local signing_summary
   if [[ "$UNSIGNED" -eq 1 ]]; then

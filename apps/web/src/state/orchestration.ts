@@ -13,3 +13,13 @@ export const threadTitlesRead = createEnvironmentRpcCommand(connectionAtomRuntim
   label: "environment-data:orchestration:thread-titles-read",
   tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
 });
+
+export const delegateTaskCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:orchestration:delegate-task",
+  tag: ORCHESTRATION_V2_WS_METHODS.delegateTask,
+});
+
+export const launchThreadCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:orchestration:launch-thread",
+  tag: ORCHESTRATION_V2_WS_METHODS.launchThread,
+});

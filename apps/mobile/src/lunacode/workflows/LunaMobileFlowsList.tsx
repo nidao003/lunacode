@@ -8,6 +8,7 @@ import {
   isFlowDefinitionFile,
   normalizeFlowFileName,
   parseFlowSpecSafe,
+  pickRecommendedCrossProviderPair,
   validateFlowClient,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
 import type { EnvironmentId } from "@t3tools/contracts";
@@ -58,9 +59,20 @@ function EnvironmentFlowList({
   const [newName, setNewName] = useState("bug-repro-fix");
   const [nameEdited, setNameEdited] = useState(false);
   const [template, setTemplate] = useState<FlowStarterTemplateId>("bug-repro-fix");
+  const [crossProviderOverride, setCrossProviderOverride] = useState<boolean | null>(null);
   const [creating, setCreating] = useState(false);
   const [seedingDefaults, setSeedingDefaults] = useState(false);
   const [startingFile, setStartingFile] = useState<string | null>(null);
+
+  const recommendedPair = pickRecommendedCrossProviderPair(providers);
+  const crossProviderEnabled =
+    recommendedPair.isCrossProvider && (crossProviderOverride ?? recommendedPair.isCrossProvider);
+  const plannerDisplay = providers.find(
+    (p) => p.instanceId === recommendedPair.plannerProviderInstanceId,
+  )?.displayName;
+  const executorDisplay = providers.find(
+    (p) => p.instanceId === recommendedPair.executorProviderInstanceId,
+  )?.displayName;
 
   const flowFiles = (defQuery.data?.files ?? []).filter((f) => isFlowDefinitionFile(f.name));
   const existingFileSet = new Set(flowFiles.map((f) => f.name.toLowerCase()));
@@ -81,6 +93,20 @@ function EnvironmentFlowList({
       ...(envProjects[0]?.id ? { project: envProjects[0].id } : {}),
       ...(defaultProvider?.instanceId ? { providerInstanceId: defaultProvider.instanceId } : {}),
       ...(defaultModel?.slug ? { model: defaultModel.slug } : {}),
+      ...(crossProviderEnabled
+        ? {
+            ...(recommendedPair.plannerProviderInstanceId
+              ? { plannerProviderInstanceId: recommendedPair.plannerProviderInstanceId }
+              : {}),
+            ...(recommendedPair.plannerModel ? { plannerModel: recommendedPair.plannerModel } : {}),
+            ...(recommendedPair.executorProviderInstanceId
+              ? { executorProviderInstanceId: recommendedPair.executorProviderInstanceId }
+              : {}),
+            ...(recommendedPair.executorModel
+              ? { executorModel: recommendedPair.executorModel }
+              : {}),
+          }
+        : {}),
     });
     const res = await saveDef({
       environmentId,
@@ -107,6 +133,22 @@ function EnvironmentFlowList({
         ...(envProjects[0]?.id ? { project: envProjects[0].id } : {}),
         ...(defaultProvider?.instanceId ? { providerInstanceId: defaultProvider.instanceId } : {}),
         ...(defaultModel?.slug ? { model: defaultModel.slug } : {}),
+        ...(recommendedPair.isCrossProvider
+          ? {
+              ...(recommendedPair.plannerProviderInstanceId
+                ? { plannerProviderInstanceId: recommendedPair.plannerProviderInstanceId }
+                : {}),
+              ...(recommendedPair.plannerModel
+                ? { plannerModel: recommendedPair.plannerModel }
+                : {}),
+              ...(recommendedPair.executorProviderInstanceId
+                ? { executorProviderInstanceId: recommendedPair.executorProviderInstanceId }
+                : {}),
+              ...(recommendedPair.executorModel
+                ? { executorModel: recommendedPair.executorModel }
+                : {}),
+            }
+          : {}),
       });
       const res = await saveDef({
         environmentId,
@@ -171,6 +213,16 @@ function EnvironmentFlowList({
               ))}
             </View>
           </ScrollView>
+          {recommendedPair.isCrossProvider ? (
+            <View className="flex-row flex-wrap items-center gap-2">
+              <Chip
+                label={`跨模型分工：${plannerDisplay ?? recommendedPair.plannerProviderInstanceId} → ${executorDisplay ?? recommendedPair.executorProviderInstanceId}`}
+                size="small"
+                selected={crossProviderEnabled}
+                onPress={() => setCrossProviderOverride(!crossProviderEnabled)}
+              />
+            </View>
+          ) : null}
           <View className="flex-row flex-wrap gap-2">
             <Button
               tone="primary"

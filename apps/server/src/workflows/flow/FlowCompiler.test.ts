@@ -446,3 +446,73 @@ it.effect("precheck non-zero exit skips automatic run without invoking agents", 
     }).pipe(Effect.provide(engineLayer), Effect.scoped);
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
+
+it.effect("appends manual dispatch prompt when __manual starts without prompt template token", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-flow-manual-" });
+    const dbLayer = NodeSqliteClient.layer({ filename: path.join(dir, "state.sqlite") });
+    yield* Effect.provide(
+      Effect.andThen(WorkflowsMigration, WorkflowSkippedRunsMigration).pipe(
+        Effect.andThen(WorkflowRunTagsMigration),
+        Effect.andThen(WorkflowMailSenderMigration),
+        Effect.andThen(WorkflowPoolsMigration),
+        Effect.andThen(WorkflowRunSubjectMigration),
+      ),
+      dbLayer,
+    );
+
+    const briefs: Array<string> = [];
+    const spec = makeBaseSpec({
+      name: "manual-prompt-flow",
+    });
+    const engineLayer = WorkflowEngine.layer([compileFlowSpec(spec)]).pipe(
+      Layer.provide(
+        Layer.succeed(
+          WorkflowAgents,
+          WorkflowAgents.of({
+            start: (opts) =>
+              Effect.sync(() => {
+                briefs.push(opts.prompt);
+                return { threadId: "t", turnId: `turn-${briefs.length}` };
+              }),
+            result: () =>
+              Effect.succeed({
+                ending: "completed",
+                detail: "",
+                reply: "ok",
+                output: { summary: "ok" },
+              }),
+            interrupt: () => Effect.succeed("stopped"),
+          }),
+        ),
+      ),
+      Layer.provide(dbLayer),
+      Layer.provide(NodeCrypto.layer),
+    );
+
+    const ticking = <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+      Effect.raceFirst(eff, Effect.forever(TestClock.adjust("200 millis")));
+
+    yield* Effect.gen(function* () {
+      const workflows = yield* Workflows.Workflows;
+      const withGoal = yield* workflows.start(
+        "manual-prompt-flow",
+        { __manual: true, prompt: "检查登录缓存竞争条件" },
+        { idempotencyKey: "manual-goal-1" },
+      );
+      yield* ticking(workflows.waitFor(withGoal.runId, (run) => run.endedAt !== null));
+
+      const plainManual = yield* workflows.start(
+        "manual-prompt-flow",
+        { __manual: true },
+        { idempotencyKey: "manual-plain-1" },
+      );
+      yield* ticking(workflows.waitFor(plainManual.runId, (run) => run.endedAt !== null));
+
+      expect(briefs[0]).toContain("[Manual Dispatch Task Goal]\n检查登录缓存竞争条件");
+      expect(briefs[1]).not.toContain("[Manual Dispatch Task Goal]");
+    }).pipe(Effect.provide(engineLayer), Effect.scoped);
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);

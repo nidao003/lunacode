@@ -24,6 +24,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
 import { subscribeChatGptHandoff } from "./provider/CodexChatGptHandoff.ts";
@@ -252,6 +253,13 @@ import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
 import * as DefectReporter from "./observability/DefectReporter.ts";
+import { delegateTaskFromUser } from "./lunacode/userDelegation.ts";
+import { makeLunaAgentStore } from "./lunacode/agentPresetStore.ts";
+import {
+  makeLunaDiscussionService,
+  type LunaDiscussionService,
+} from "./lunacode/discussionService.ts";
+import { makeLunaTaskService } from "./lunacode/taskStore.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -309,6 +317,8 @@ import { requestUrl } from "./requestUrl.ts";
 
 const CONFIG_DISCOVERY_TIMEOUT = Duration.seconds(5);
 const isProviderUploadFeedbackError = Schema.is(ProviderUploadFeedbackError);
+const isEnvironmentAuthorizationError = Schema.is(EnvironmentAuthorizationError);
+const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
 
 const resolveDiscoveryForConfig = <A, E, R>(
   discovery: Effect.Effect<A, E, R>,
@@ -751,12 +761,15 @@ type SplitWsRpc = Extract<
   ServerWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+type LunaWsRpc = Extract<ServerWsRpc, { readonly _tag: `luna.${string}` }>;
 const isSplitWsRpc = (rpc: ServerWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isLunaWsRpc = (rpc: ServerWsRpc): rpc is LunaWsRpc => rpc._tag.startsWith("luna.");
+const isOtherWsRpc = (rpc: ServerWsRpc): rpc is Exclude<ServerWsRpc, SplitWsRpc | LunaWsRpc> =>
+  !isSplitWsRpc(rpc) && !isLunaWsRpc(rpc);
 const serverWsRpcs = Array.from(ServerWsRpcGroup.requests.values());
 const SplitWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isSplitWsRpc));
+const LunaWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isLunaWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...serverWsRpcs.filter(isOtherWsRpc));
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -1455,12 +1468,18 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
   },
 );
 
+export interface LayerWsRpcLunaOptions {
+  readonly taskWriteLock?: Semaphore.Semaphore | undefined;
+  readonly discussionService?: LunaDiscussionService | undefined;
+}
+
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient,
+  lunaOptions?: LayerWsRpcLunaOptions,
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
@@ -1512,6 +1531,14 @@ export const layerWsRpc = (
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
       const workflows = yield* Workflows.Workflows;
       const workflowDefinitions = yield* WorkflowRuntime.WorkflowDefinitions;
+      const lunaAgentStore = yield* makeLunaAgentStore;
+      const lunaTaskService = yield* makeLunaTaskService({
+        agentStore: lunaAgentStore,
+        writeLock: lunaOptions?.taskWriteLock,
+      });
+      const lunaDiscussionService =
+        lunaOptions?.discussionService ??
+        (yield* makeLunaDiscussionService({ agentStore: lunaAgentStore }));
       // The service's messages are built from its own attributes, so they are safe to send.
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
@@ -2389,6 +2416,35 @@ export const layerWsRpc = (
                 ),
             ),
           ),
+        [ORCHESTRATION_V2_WS_METHODS.delegateTask]: (input) =>
+          Effect.annotateCurrentSpan({
+            "orchestration_v2.command_id": input.commandId,
+            "orchestration_v2.thread_id": input.parentThreadId,
+          }).pipe(
+            Effect.andThen(
+              startup
+                .enqueueCommand(
+                  delegateTaskFromUser(input, {
+                    managesProviders: currentSession.scopes.includes(AuthProvidersManageScope),
+                  }).pipe(
+                    Effect.provideService(ProviderRegistry.ProviderRegistry, providerRegistry),
+                    Effect.provide(intakeContext),
+                  ),
+                )
+                .pipe(
+                  Effect.mapError((cause) =>
+                    isEnvironmentAuthorizationError(cause) ||
+                    isOrchestrationDispatchCommandError(cause)
+                      ? cause
+                      : new OrchestrationDispatchCommandError({
+                          message:
+                            cause instanceof Error ? cause.message : "Failed to delegate task",
+                          cause,
+                        }),
+                  ),
+                ),
+            ),
+          ),
         [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: (input) =>
           Stream.unwrap(subscribeOrchestrationV2Shell(input)),
         [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input) =>
@@ -2451,6 +2507,30 @@ export const layerWsRpc = (
         [WS_METHODS.workflowsSaveDefinition]: (input) =>
           workflowDefinitions.save(input.name, input.source),
         [WS_METHODS.workflowsDeleteDefinition]: (input) => workflowDefinitions.remove(input.name),
+        [WS_METHODS.lunaAgentsList]: (_input) => lunaAgentStore.listAgents,
+        [WS_METHODS.lunaAgentsSave]: (input) => lunaAgentStore.saveAgent(input),
+        [WS_METHODS.lunaAgentsDelete]: (input) => lunaAgentStore.deleteAgent(input.id),
+        [WS_METHODS.lunaSquadsList]: (_input) => lunaAgentStore.listSquads,
+        [WS_METHODS.lunaSquadsSave]: (input) => lunaAgentStore.saveSquad(input),
+        [WS_METHODS.lunaSquadsDelete]: (input) => lunaAgentStore.deleteSquad(input.id),
+        [WS_METHODS.lunaTasksList]: (_input) => lunaTaskService.list,
+        [WS_METHODS.lunaTasksCreate]: (input) => lunaTaskService.create(input),
+        [WS_METHODS.lunaTasksUpdate]: (input) => lunaTaskService.update(input),
+        [WS_METHODS.lunaTasksTransition]: (input) => lunaTaskService.transition(input),
+        [WS_METHODS.lunaTasksStart]: (input) => lunaTaskService.start(input),
+        [WS_METHODS.lunaTasksDelete]: (input) => lunaTaskService.delete(input.id),
+        [WS_METHODS.lunaDiscussionsList]: (_input) => lunaDiscussionService.list,
+        [WS_METHODS.lunaDiscussionsSubscribe]: (_input) => lunaDiscussionService.subscribeList(),
+        [WS_METHODS.lunaDiscussionsGet]: (input) => lunaDiscussionService.get(input.id),
+        [WS_METHODS.lunaDiscussionsCreate]: (input) => lunaDiscussionService.create(input),
+        [WS_METHODS.lunaDiscussionsControl]: (input) => lunaDiscussionService.control(input),
+        [WS_METHODS.lunaDiscussionsReply]: (input) => lunaDiscussionService.reply(input),
+        [WS_METHODS.lunaDiscussionsNewTopic]: (input) => lunaDiscussionService.newTopic(input),
+        [WS_METHODS.lunaDiscussionsUpdateMeta]: (input) => lunaDiscussionService.updateMeta(input),
+        [WS_METHODS.lunaDiscussionsAddMember]: (input) => lunaDiscussionService.addMember(input),
+        [WS_METHODS.lunaDiscussionsRemoveMember]: (input) =>
+          lunaDiscussionService.removeMember(input),
+        [WS_METHODS.lunaDiscussionsDelete]: (input) => lunaDiscussionService.delete(input.id),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
@@ -3840,10 +3920,16 @@ export const layerWsRpc = (
           ),
       });
       const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-      const otherHandlers: Pick<typeof handlers, Exclude<ServerWsRpc, SplitWsRpc>["_tag"]> =
-        handlers;
+      const lunaHandlers: Pick<typeof handlers, LunaWsRpc["_tag"]> = handlers;
+      const otherHandlers: Pick<
+        typeof handlers,
+        Exclude<ServerWsRpc, SplitWsRpc | LunaWsRpc>["_tag"]
+      > = handlers;
       return Context.merge(
-        yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+        Context.merge(
+          yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* LunaWsRpcGroup.toHandlers(lunaHandlers),
+        ),
         yield* OtherWsRpcGroup.toHandlers(otherHandlers),
       );
     }),
@@ -3871,6 +3957,12 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const sql = yield* SqlClient.SqlClient;
+    const lunaTaskWriteLock = yield* Semaphore.make(1);
+    const lunaDiscussionAgentStore = yield* makeLunaAgentStore;
+    const lunaDiscussionService = yield* makeLunaDiscussionService({
+      agentStore: lunaDiscussionAgentStore,
+    });
+    yield* lunaDiscussionService.reconcile();
     return HttpRouter.add(
       "GET",
       "/ws",
@@ -3945,6 +4037,10 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
+              {
+                taskWriteLock: lunaTaskWriteLock,
+                discussionService: lunaDiscussionService,
+              },
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.

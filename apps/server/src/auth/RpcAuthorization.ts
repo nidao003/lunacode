@@ -26,6 +26,7 @@ import {
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
+  type OrchestrationV2DelegateTaskInput,
   type OrchestrationV2ThreadLaunchInput,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
@@ -136,6 +137,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.workflowsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsAbout]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsGetDefinition]: AuthFilesystemReadScope,
+  [WS_METHODS.lunaAgentsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaSquadsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaTasksList]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaDiscussionsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaDiscussionsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaDiscussionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.
@@ -300,6 +307,12 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
+  }
+  if (method === ORCHESTRATION_V2_WS_METHODS.delegateTask) {
+    return isProviderSignOutPrompt({
+      text: (payload as OrchestrationV2DelegateTaskInput).task,
+      attachments: [],
+    });
   }
   if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
   const command = payload as OrchestrationV2Command;

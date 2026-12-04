@@ -144,6 +144,11 @@ import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { ThreadDetailsIssueRows } from "../chat/ThreadDetailsIssueRows";
 import { IssueGlyph, issueStatePresentation } from "../issue/issuePresentation";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { resolveSidebarStatusRing } from "../../lunacode/lunaSidebarStatusRing.logic";
+import {
+  LunaSidebarAttentionOverlay,
+  LunaSidebarStatusRing,
+} from "../../lunacode/LunaSidebarStatusRing";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -805,6 +810,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     isActive: props.isActive,
     isSelected,
   });
+  const ringState = resolveSidebarStatusRing({
+    status,
+    isUnread,
+    isWoke,
+  });
   const runStatus =
     status === "preparing" || status === "working"
       ? {
@@ -1049,7 +1059,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   };
 
   const rowSurfaceClassName = cn(
-    "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+    "group/sidebar-row relative isolate w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
@@ -1407,20 +1417,28 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
             />
           }
         >
+          <LunaSidebarAttentionOverlay
+            state={ringState}
+            isActive={props.isActive}
+            isSelected={isSelected}
+          />
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
-            {inFolder ? null : (
-              <span
-                className={cn(
-                  "flex shrink-0 items-center transition-opacity",
-                  (!props.isActive || variantAction === "unsettle") &&
-                    "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
-                )}
-              >
-                {props.project ? (
+            {inFolder ? null : props.project ? (
+              <LunaSidebarStatusRing state={ringState}>
+                <span
+                  className={cn(
+                    "flex shrink-0 items-center transition-opacity",
+                    (!props.isActive || variantAction === "unsettle") &&
+                      ringState.variant === "none" &&
+                      "opacity-40 grayscale group-focus-within/sidebar-row:opacity-100 group-focus-within/sidebar-row:grayscale-0 group-hover/sidebar-row:opacity-100 group-hover/sidebar-row:grayscale-0",
+                  )}
+                >
                   <ProjectFavicon project={props.project} className="size-4" />
-                ) : null}
-              </span>
+                </span>
+              </LunaSidebarStatusRing>
+            ) : (
+              <span className="flex shrink-0 items-center" />
             )}
             {draftIndicator}
             {title}
@@ -1615,6 +1633,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           />
         }
       >
+        <LunaSidebarAttentionOverlay
+          state={ringState}
+          isActive={props.isActive}
+          isSelected={isSelected}
+        />
         <div
           className={cn(
             "relative z-10 h-[4.875rem] px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
@@ -1624,7 +1647,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             {draftIndicator}
             {props.project ? (
-              <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+              <LunaSidebarStatusRing state={ringState}>
+                <ProjectFavicon project={props.project} className="size-4 shrink-0" />
+              </LunaSidebarStatusRing>
             ) : null}
             {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}

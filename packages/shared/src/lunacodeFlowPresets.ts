@@ -129,12 +129,108 @@ export function formatFlowSpecJson(spec: FlowSpec): string {
   return `${JSON.stringify(spec, null, 2)}\n`;
 }
 
+export interface FlowProviderOption {
+  readonly instanceId: string;
+  readonly driver: string;
+  readonly enabled: boolean;
+  readonly models: ReadonlyArray<{
+    readonly slug: string;
+    readonly isDefault?: boolean | undefined;
+  }>;
+}
+
+export interface CrossProviderRoleAssignment {
+  readonly plannerProviderInstanceId?: string;
+  readonly plannerModel?: string;
+  readonly executorProviderInstanceId?: string;
+  readonly executorModel?: string;
+  readonly isCrossProvider: boolean;
+}
+
+const PLANNER_DRIVER_PRIORITY = [
+  "claudeAgent",
+  "antigravity",
+  "cursor",
+  "opencode",
+  "codex",
+] as const;
+
+const EXECUTOR_DRIVER_PRIORITY = [
+  "codex",
+  "claudeAgent",
+  "antigravity",
+  "cursor",
+  "opencode",
+] as const;
+
+function pickDefaultModelSlug(provider: FlowProviderOption): string | undefined {
+  const defaultModel = provider.models.find((model) => model.isDefault) ?? provider.models[0];
+  return defaultModel?.slug;
+}
+
+function pickPreferredProvider(
+  providers: ReadonlyArray<FlowProviderOption>,
+  driverPriority: ReadonlyArray<string>,
+  excludeInstanceId?: string,
+): FlowProviderOption | undefined {
+  for (const driver of driverPriority) {
+    const match = providers.find(
+      (provider) => provider.driver === driver && provider.instanceId !== excludeInstanceId,
+    );
+    if (match) return match;
+  }
+  return providers.find((provider) => provider.instanceId !== excludeInstanceId);
+}
+
+/**
+ * Recommends a default planner/reviewer vs executor/fixer role assignment across enabled providers.
+ * When two or more providers are enabled, assigns complementary drivers (e.g. Claude/Antigravity for
+ * architecture & review, Codex for isolated worktree execution) without mutating single-provider setups.
+ */
+export function pickRecommendedCrossProviderPair(
+  providers: ReadonlyArray<FlowProviderOption>,
+): CrossProviderRoleAssignment {
+  const enabled = providers.filter((provider) => provider.enabled && provider.models.length > 0);
+  if (enabled.length === 0) {
+    return { isCrossProvider: false };
+  }
+  if (enabled.length === 1) {
+    const only = enabled[0]!;
+    const model = pickDefaultModelSlug(only);
+    return {
+      plannerProviderInstanceId: only.instanceId,
+      ...(model ? { plannerModel: model } : {}),
+      executorProviderInstanceId: only.instanceId,
+      ...(model ? { executorModel: model } : {}),
+      isCrossProvider: false,
+    };
+  }
+
+  const planner = pickPreferredProvider(enabled, PLANNER_DRIVER_PRIORITY) ?? enabled[0]!;
+  const executor =
+    pickPreferredProvider(enabled, EXECUTOR_DRIVER_PRIORITY, planner.instanceId) ?? planner;
+  const plannerModel = pickDefaultModelSlug(planner);
+  const executorModel = pickDefaultModelSlug(executor);
+
+  return {
+    plannerProviderInstanceId: planner.instanceId,
+    ...(plannerModel ? { plannerModel } : {}),
+    executorProviderInstanceId: executor.instanceId,
+    ...(executorModel ? { executorModel } : {}),
+    isCrossProvider: planner.instanceId !== executor.instanceId,
+  };
+}
+
 export function createStarterFlowSpec(opts: {
   readonly name: string;
   readonly template?: FlowStarterTemplateId;
   readonly project?: string;
   readonly providerInstanceId?: string;
   readonly model?: string;
+  readonly plannerProviderInstanceId?: string;
+  readonly plannerModel?: string;
+  readonly executorProviderInstanceId?: string;
+  readonly executorModel?: string;
 }): FlowSpec {
   const safeName = sanitizeFlowIdentifier(opts.name, "team-flow");
   const project =
@@ -143,6 +239,14 @@ export function createStarterFlowSpec(opts: {
     opts.providerInstanceId && opts.model
       ? { providerInstanceId: opts.providerInstanceId, model: opts.model }
       : {};
+  const plannerProviderMeta =
+    opts.plannerProviderInstanceId && opts.plannerModel
+      ? { providerInstanceId: opts.plannerProviderInstanceId, model: opts.plannerModel }
+      : providerMeta;
+  const executorProviderMeta =
+    opts.executorProviderInstanceId && opts.executorModel
+      ? { providerInstanceId: opts.executorProviderInstanceId, model: opts.executorModel }
+      : providerMeta;
   const template = opts.template ?? "bug-repro-fix";
 
   if (template === "single-agent") {
@@ -160,7 +264,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "default",
           workspace: "root",
           rolePrompt: "仔细分析需求并交付可验证的结果。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -203,7 +307,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "先调研代码库现状与影响面，给出清晰的修改方案。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         executor: {
           label: "工程 Executor",
@@ -212,7 +316,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "按已批准的方案实现代码改动并运行相关测试。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -306,7 +410,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "专注实现改动并确保局部可构建。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
         tester: {
           label: "测试 Bot",
@@ -315,7 +419,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "编写覆盖边界条件的自动化测试并验证回归。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
         reviewer: {
           label: "评审 Bot",
@@ -323,7 +427,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "严格审查改动正确性与测试覆盖率，并输出结构化结论。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -431,7 +535,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "专注检查代码正确性、回归风险、边界条件、性能回退与测试覆盖度。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         security_reviewer: {
           label: "沈岚 · 安全审计",
@@ -440,7 +544,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "root",
           rolePrompt:
             "专注 OWASP Top 10、注入攻击、路径穿越、越权访问、硬编码密钥与敏感数据暴露风险。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         lead_reviewer: {
           label: "林清 · 主评审汇总",
@@ -448,7 +552,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "合并逻辑评审与安全审计结论，去重并按 P0/P1/P2 输出清晰可执行的行动清单。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -561,7 +665,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "root",
           rolePrompt:
             "分析 CI / 测试 / 构建失败堆栈与最近变更，精确区分偶发 Flaky 与确定性回归，并给出最小修复方案。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         ci_fixer: {
           label: "夏哨 · 隔离修复 Worker",
@@ -570,7 +674,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "仅实施最小修复补丁并运行相关检查，绝不顺手重构无关文件。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
         reviewer: {
           label: "林清 · 补丁守门",
@@ -578,7 +682,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "核验 CI 修复补丁是否真正根除故障且不引入新回归。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -762,7 +866,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "只读核对近期代码变更与 README / docs/ 文档是否一致，精确列出失同步条目。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         docs_writer: {
           label: "云舒 · 文档编辑",
@@ -772,7 +876,7 @@ export function createStarterFlowSpec(opts: {
           workspaceBaseRef: "HEAD",
           rolePrompt:
             "用准确、简洁、以用户任务为中心的语言更新文档，绝不虚构不存在的开关与命令行。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -890,7 +994,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "root",
           rolePrompt:
             "收集区间内 Git 提交与 PR，按「破坏性变更 / 新增特性 / 问题修复 / 内部重构」输出面向上游用户的中英文发版说明。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         release_verifier: {
           label: "林清 · 交付核对",
@@ -898,7 +1002,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "核对 Release Notes 是否遗漏重要提交、是否存在夸大表述或版本号错漏。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -1013,7 +1117,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "root",
           rolePrompt:
             "只读扫描最近 24 小时提交、未提交工作区改动及开放任务，输出精炼、不啰嗦的站会汇报。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -1063,7 +1167,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "root",
           rolePrompt:
             "严谨识别 Issue 属于 bug / feature / docs / question，核对缺失信息并定位可能关联代码模块。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         fixer: {
           label: "苏探 · 隔离修复 Worker",
@@ -1072,7 +1176,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "在独立 Worktree 内完成最小闭环修复并验证关联单测。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -1183,7 +1287,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "充分调研现有架构与可复用工具，输出简洁、分步骤、包含验证方式的实施方案。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
         executor: {
           label: "苏探 · 全权实现",
@@ -1192,7 +1296,7 @@ export function createStarterFlowSpec(opts: {
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
           rolePrompt: "严格按批准的方案实施改动并跑通相关单测与类型检查。",
-          ...providerMeta,
+          ...executorProviderMeta,
         },
         reviewer: {
           label: "林清 · 验收评审",
@@ -1200,7 +1304,7 @@ export function createStarterFlowSpec(opts: {
           interactionMode: "plan",
           workspace: "root",
           rolePrompt: "对照方案验收实现质量、风格一致性与回归安全网。",
-          ...providerMeta,
+          ...plannerProviderMeta,
         },
       },
       triggers: [{ kind: "manual" }],
@@ -1322,7 +1426,7 @@ export function createStarterFlowSpec(opts: {
         interactionMode: "plan",
         workspace: "root",
         rolePrompt: "先只读复盘报错症状并定位根因范围，拆分复现测试要点与最小修复方向。",
-        ...providerMeta,
+        ...plannerProviderMeta,
       },
       reproducer: {
         label: "夏哨 · 复现测试",
@@ -1331,7 +1435,7 @@ export function createStarterFlowSpec(opts: {
         workspace: "worktree",
         workspaceBaseRef: "HEAD",
         rolePrompt: "在隔离 Worktree 编写先失败后通过的最小复现回归测试。",
-        ...providerMeta,
+        ...executorProviderMeta,
       },
       fixer: {
         label: "苏探 · 隔离修复",
@@ -1340,7 +1444,7 @@ export function createStarterFlowSpec(opts: {
         workspace: "worktree",
         workspaceBaseRef: "HEAD",
         rolePrompt: "在隔离 Worktree 实施精准最小根因修复，确保构建与单测通过。",
-        ...providerMeta,
+        ...executorProviderMeta,
       },
       reviewer: {
         label: "林清 · 联合评审",
@@ -1348,7 +1452,7 @@ export function createStarterFlowSpec(opts: {
         interactionMode: "plan",
         workspace: "root",
         rolePrompt: "核验复现测试有效性、修复安全性及是否存在副作用。",
-        ...providerMeta,
+        ...plannerProviderMeta,
       },
     },
     triggers: [{ kind: "manual" }],

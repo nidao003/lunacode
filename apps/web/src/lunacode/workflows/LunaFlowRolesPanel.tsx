@@ -3,13 +3,16 @@ import type {
   EnvironmentId,
   FlowBotRole,
   FlowSpec,
+  LunaAgentPreset,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
+import { slugifyAgentId } from "@t3tools/shared/lunaAgentMarkdown";
 import { BotIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 
 const INPUT_CLASS =
@@ -29,6 +32,10 @@ export function LunaFlowRolesPanel({
   readonly onChangeSpec: (next: FlowSpec) => void;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
+  const agentsQuery = useEnvironmentQuery(
+    serverEnvironment.lunaAgents({ environmentId, input: {} }),
+  );
+  const savedAgents: ReadonlyArray<LunaAgentPreset> = agentsQuery.data?.agents ?? [];
   const botEntries = Object.entries(spec.bots);
 
   const patchBot = (botId: string, updater: (role: FlowBotRole) => FlowBotRole) => {
@@ -70,6 +77,35 @@ export function LunaFlowRolesPanel({
     });
   };
 
+  const importFromAgentLibrary = (presetId: string) => {
+    const preset = savedAgents.find((a) => a.id === presetId);
+    if (!preset) return;
+    const baseSlug = slugifyAgentId(preset.id, `bot_${botEntries.length + 1}`);
+    let candidate: string = baseSlug;
+    let suffix = 2;
+    while (Object.hasOwn(spec.bots, candidate)) {
+      candidate = `${baseSlug}_${suffix}`;
+      suffix += 1;
+    }
+    const isReadOnly = preset.accessMode === "read-only";
+    onChangeSpec({
+      ...spec,
+      bots: {
+        ...spec.bots,
+        [candidate]: {
+          label: preset.name,
+          runtimeMode: "approval-required",
+          interactionMode: isReadOnly ? "plan" : "default",
+          workspace: isReadOnly ? "root" : preset.isolation === "shared" ? "root" : "worktree",
+          ...(!isReadOnly && preset.isolation !== "shared" ? { workspaceBaseRef: "HEAD" } : {}),
+          ...(preset.providerInstanceId ? { providerInstanceId: preset.providerInstanceId } : {}),
+          ...(preset.model ? { model: preset.model } : {}),
+          ...(preset.prompt.trim() ? { rolePrompt: preset.prompt.trim() } : {}),
+        },
+      },
+    });
+  };
+
   const removeBot = (botId: string) => {
     const nextBots = { ...spec.bots };
     delete nextBots[botId];
@@ -86,10 +122,31 @@ export function LunaFlowRolesPanel({
               为每个专业角色独立指定模型供应商、工作区隔离方式（Worktree/Root）、权限和系统职责描述。
             </p>
           </div>
-          <Button size="sm" variant="outline" onClick={addBot}>
-            <PlusIcon />
-            <span>新增 Bot 角色</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {savedAgents.length > 0 ? (
+              <select
+                aria-label="从智能体库导入角色"
+                value=""
+                onChange={(event) => {
+                  if (event.target.value) {
+                    importFromAgentLibrary(event.target.value);
+                  }
+                }}
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring"
+              >
+                <option value="">从智能体库导入...</option>
+                {savedAgents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name} ({agent.accessMode === "read-only" ? "只读" : "开发"})
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <Button size="sm" variant="outline" onClick={addBot}>
+              <PlusIcon />
+              <span>新增 Bot 角色</span>
+            </Button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

@@ -698,6 +698,30 @@
     "./lunacodeFlowPresets": {
       "types": "./src/lunacodeFlowPresets.ts",
       "import": "./src/lunacodeFlowPresets.ts"
+    },
+    "./lunaAgentMarkdown": {
+      "types": "./src/lunaAgentMarkdown.ts",
+      "import": "./src/lunaAgentMarkdown.ts"
+    },
+    "./lunaAgentTemplates": {
+      "types": "./src/lunaAgentTemplates.ts",
+      "import": "./src/lunaAgentTemplates.ts"
+    },
+    "./lunaSquadCompiler": {
+      "types": "./src/lunaSquadCompiler.ts",
+      "import": "./src/lunaSquadCompiler.ts"
+    },
+    "./lunaSquadTemplates": {
+      "types": "./src/lunaSquadTemplates.ts",
+      "import": "./src/lunaSquadTemplates.ts"
+    },
+    "./lunaTasks": {
+      "types": "./src/lunaTasks.ts",
+      "import": "./src/lunaTasks.ts"
+    },
+    "./lunaDiscussion": {
+      "types": "./src/lunaDiscussion.ts",
+      "import": "./src/lunaDiscussion.ts"
     }
   },
   "scripts": {

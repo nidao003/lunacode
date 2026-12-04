@@ -28,6 +28,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 import { WorkflowRunsView, WorkflowsEmpty } from "./WorkflowRunsView";
+import { LunaEnableWorkflowsAction } from "../../lunacode/workflows/LunaWorkflowsOnboarding";
 import WorkflowPane from "./WorkflowPane";
 import {
   activeWorkflowPaneTab,
@@ -288,7 +289,11 @@ export function WorkflowsPage() {
                   .
                 </T>
               }
-            />
+            >
+              <LunaEnableWorkflowsAction
+                environmentId={asked ?? primaryEnvironmentId ?? connectedIds[0] ?? null}
+              />
+            </WorkflowsEmpty>
           ) : environmentId === null ? (
             <WorkflowsEmpty
               title={gt("No environment connected")}

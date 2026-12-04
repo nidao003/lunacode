@@ -57,6 +57,7 @@ import {
 import { formatUsageContractMismatch, usageSourceMessages } from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { LunaUsageOverviewHighlights } from "../../lunacode/usage/LunaUsageOverviewHighlights";
 import {
   Menu,
   MenuCheckboxItem,
@@ -590,6 +591,9 @@ export function UsagePage() {
                 refreshingUsage={refreshingUsage}
                 showChatGptSharing={showChatGptSharing}
                 onSelectModel={selectUsageModel}
+                onChangeHiddenProviders={(next) =>
+                  updatePreferences({ hiddenProviders: [...next] })
+                }
               />
             )}
           </WorkspacePageContainer>
@@ -638,6 +642,7 @@ function UsageOverview({
   refreshingUsage,
   showChatGptSharing,
   onSelectModel,
+  onChangeHiddenProviders,
 }: {
   readonly merged: MergedUsage;
   readonly shownWindow: UsageSummaryInput;
@@ -651,6 +656,7 @@ function UsageOverview({
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
   readonly onSelectModel: (key: string) => void;
+  readonly onChangeHiddenProviders?: (next: ReadonlyArray<UsageProviderKind>) => void;
 }) {
   const gt = useGT();
   const locale = useLocale();
@@ -702,6 +708,14 @@ function UsageOverview({
           {message}
         </p>
       ))}
+      {onChangeHiddenProviders ? (
+        <LunaUsageOverviewHighlights
+          merged={merged}
+          metric={metric}
+          hiddenProviders={hiddenProviders}
+          onChangeHiddenProviders={onChangeHiddenProviders}
+        />
+      ) : null}
       <section className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           <div className="flex flex-col gap-1">

@@ -1,6 +1,7 @@
 import { WorkLogBlock } from "./WorkLog";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { environmentThreadDetails } from "../../state/threads";
 import {
   subagentGroupSummary,
@@ -17,12 +18,21 @@ import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
+import { LunaDelegationCard } from "../../lunacode/LunaDelegationCard";
+import {
+  LunaDelegationFanoutPanel,
+  LunaDelegationMiniProgress,
+} from "../../lunacode/LunaDelegationFanoutCard";
+import { shouldAutoExpandDelegationGroup } from "../../lunacode/lunaDelegationFanout.logic";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
   const { item, visibility } = row.projectedItem;
   if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
     return <V2SubagentGroup key={row.id} row={row} />;
+  }
+  if (item.type === "subagent") {
+    return <V2SingleSubagentRow key={row.id} row={row} item={item} />;
   }
   if (item.type === "secret_request") {
     return (
@@ -62,6 +72,35 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   );
 }
 
+function V2SingleSubagentRow({
+  row,
+  item,
+}: {
+  row: Extract<TimelineRow, { kind: "event" }>;
+  item: Extract<OrchestrationV2TurnItem, { type: "subagent" }>;
+}) {
+  const ctx = use(TimelineRowCtx);
+  const parentRef = scopeThreadRef(ctx.activeThreadEnvironmentId, item.threadId);
+  const liveAgent = useAtomValue(environmentThreadDetails.threadAtom(parentRef), (thread) =>
+    thread?.projection.subagents.find((agent) => agent.id === item.subagentId),
+  );
+  const status = liveAgent?.status ?? item.status;
+
+  return (
+    <WorkLogBlock continues={row.continuesWorkLog}>
+      <LunaDelegationFanoutPanel agents={[{ item, status }]} rowPitchPx={104}>
+        <LunaDelegationCard
+          parentRef={parentRef}
+          item={item}
+          onOpenThread={ctx.onOpenThread}
+          canOperateThread={ctx.canOperateThread}
+          single
+        />
+      </LunaDelegationFanoutPanel>
+    </WorkLogBlock>
+  );
+}
+
 const V2SubagentGroup = memo(function V2SubagentGroup({
   row,
 }: {
@@ -71,9 +110,12 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   const gt = useGT();
   const m = useMessages();
   const groupId = `subagent-group:${row.id}`;
-  const [expanded, setExpanded] = useState(() =>
-    ctx.workGroupViewState.expandedEntries.has(groupId),
-  );
+  const collapsedGroupId = `subagent-group-collapsed:${row.id}`;
+  const [explicitExpanded, setExplicitExpanded] = useState<boolean | null>(() => {
+    if (ctx.workGroupViewState.expandedEntries.has(groupId)) return true;
+    if (ctx.workGroupViewState.expandedEntries.has(collapsedGroupId)) return false;
+    return null;
+  });
   const members = (row.subagents ?? [row.projectedItem]).flatMap(({ item }) =>
     item.type === "subagent" ? [item] : [],
   );
@@ -93,6 +135,10 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
     };
   });
   const summary = subagentGroupSummary(agents, m);
+  const expanded = shouldAutoExpandDelegationGroup({
+    isActive: summary.active,
+    explicitUserChoice: explicitExpanded,
+  });
   const label = gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
     count: members.length,
   });
@@ -102,9 +148,14 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
   );
   const toggleExpanded = (open: boolean) => {
     ctx.onToggleWorkEntry(row.id, expanded);
-    if (open) ctx.workGroupViewState.expandedEntries.add(groupId);
-    else ctx.workGroupViewState.expandedEntries.delete(groupId);
-    setExpanded(open);
+    if (open) {
+      ctx.workGroupViewState.expandedEntries.add(groupId);
+      ctx.workGroupViewState.expandedEntries.delete(collapsedGroupId);
+    } else {
+      ctx.workGroupViewState.expandedEntries.delete(groupId);
+      ctx.workGroupViewState.expandedEntries.add(collapsedGroupId);
+    }
+    setExplicitExpanded(open);
   };
   return (
     <WorkLogBlock continues={row.continuesWorkLog}>
@@ -147,6 +198,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
             >
               {statusSummary}
             </span>
+            <LunaDelegationMiniProgress agents={agents} />
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
             <SubagentElapsed agent={subagentGroupTiming(agents)} />
@@ -162,17 +214,19 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
         {/* Virtualized rows must settle before disclosure scroll anchoring resumes. */}
         <CollapsiblePanel animate={false}>
           {expanded ? (
-            <div className="mt-1 mb-1 rounded-lg border border-border/60 bg-card/30 p-1">
-              {members.map((item) => (
-                <V2LifecycleRow
-                  environmentId={ctx.activeThreadEnvironmentId}
-                  key={item.id}
-                  item={item}
-                  runs={ctx.runs}
-                  onOpenThread={ctx.onOpenThread}
-                />
-              ))}
-            </div>
+            <LunaDelegationFanoutPanel agents={agents} rowPitchPx={116}>
+              <div className="flex flex-col gap-2">
+                {members.map((item) => (
+                  <LunaDelegationCard
+                    key={item.id}
+                    parentRef={scopeThreadRef(ctx.activeThreadEnvironmentId, item.threadId)}
+                    item={item}
+                    onOpenThread={ctx.onOpenThread}
+                    canOperateThread={ctx.canOperateThread}
+                  />
+                ))}
+              </div>
+            </LunaDelegationFanoutPanel>
           ) : null}
         </CollapsiblePanel>
       </Collapsible>

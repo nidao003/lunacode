@@ -37,12 +37,10 @@ import { searchProviderSkills } from "../../providerSkillSearch";
 import { useVisibleThreadShells } from "~/state/entities";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
-import {
-  pullRequestEnvironment,
-  usePullRequestList,
-  type EnvironmentQueryTarget,
-} from "~/state/pullRequests";
+import { pullRequestEnvironment, usePullRequestList } from "~/state/pullRequests";
+import type { EnvironmentQueryTarget } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
+import { serverEnvironment } from "~/state/server";
 import { useComposerPathSearch, useDebouncedValue, useThreadSearch } from "~/state/queries";
 import {
   matchesPullRequestQuery,
@@ -137,6 +135,11 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const lunaAgentsQuery = useEnvironmentQuery(
+    isPathTrigger && typeof serverEnvironment.lunaAgents === "function"
+      ? serverEnvironment.lunaAgents({ environmentId, input: {} })
+      : null,
+  );
   const mentionableEnvironments = environmentIdentities.map((identity) => ({
     ...identity,
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
@@ -240,6 +243,24 @@ export function useComposerMenuItems({
           modelOptionsByInstance: modelMentions.modelOptionsByInstance,
           query: composerTrigger.query,
         }),
+        ...(lunaAgentsQuery.data?.agents ?? [])
+          .filter((agent) => {
+            const q = composerTrigger.query.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              agent.name.toLowerCase().includes(q) ||
+              agent.id.toLowerCase().includes(q) ||
+              agent.description.toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 6)
+          .map((agent) => ({
+            id: `luna-agent:${agent.id}`,
+            type: "luna-agent" as const,
+            agent,
+            label: agent.name,
+            description: agent.description || agent.id,
+          })),
         ...workspaceEntries.entries.map((entry) => ({
           id: `path:${entry.kind}:${entry.path}`,
           type: "path" as const,

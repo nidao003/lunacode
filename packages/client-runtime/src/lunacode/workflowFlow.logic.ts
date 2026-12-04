@@ -11,22 +11,28 @@ import {
   type WorkflowStep,
 } from "@t3tools/contracts";
 import {
+  type CrossProviderRoleAssignment,
   DEFAULT_SEED_FLOW_TEMPLATES,
   FLOW_TEMPLATES,
+  type FlowProviderOption,
   type FlowStarterTemplateId,
   type FlowStarterTemplateMeta,
   createStarterFlowSpec,
   formatFlowSpecJson,
+  pickRecommendedCrossProviderPair,
 } from "@t3tools/shared/lunacodeFlowPresets";
 import * as Schema from "effect/Schema";
 
 export {
+  type CrossProviderRoleAssignment,
   DEFAULT_SEED_FLOW_TEMPLATES,
   FLOW_TEMPLATES,
+  type FlowProviderOption,
   type FlowStarterTemplateId,
   type FlowStarterTemplateMeta,
   createStarterFlowSpec,
   formatFlowSpecJson,
+  pickRecommendedCrossProviderPair,
 };
 
 const decodeStrictFlowSpec = Schema.decodeUnknownSync(FlowSpec, { onExcessProperty: "error" });

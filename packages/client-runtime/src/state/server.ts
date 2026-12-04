@@ -991,6 +991,24 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:fetched-machine-catalogs:${environmentId}`),
     ),
   );
+  const lunaAgentsRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-agents-revision:${environmentId}`),
+    ),
+  );
+  const lunaSquadsRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-squads-revision:${environmentId}`),
+    ),
+  );
+  const lunaTasksRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-tasks-revision:${environmentId}`),
+    ),
+  );
   const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom((get) =>
@@ -1712,9 +1730,28 @@ export function createServerEnvironmentAtoms<R, E>(
         return Atom.make((get) => snapshot(get)?.definition?.revision);
       },
     }),
+    lunaAgents: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-agents:list",
+      tag: WS_METHODS.lunaAgentsList,
+      refreshTrigger: ({ environmentId }) => lunaAgentsRevisionAtom(environmentId),
+    }),
+    lunaSquads: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-squads:list",
+      tag: WS_METHODS.lunaSquadsList,
+      refreshTrigger: ({ environmentId }) => lunaSquadsRevisionAtom(environmentId),
+    }),
+    lunaTasks: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-tasks:list",
+      tag: WS_METHODS.lunaTasksList,
+      refreshTrigger: ({ environmentId }) => lunaTasksRevisionAtom(environmentId),
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
+    }),
+    lunaDiscussionsLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:server:luna-discussions:live",
+      tag: WS_METHODS.lunaDiscussionsSubscribe,
     }),
     // A cold transcript scan is measured in seconds, so keep the result around
     // long enough that switching windows or re-rendering does not rescan. With
@@ -2057,6 +2094,110 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workflowsDeleteDefinition,
       scheduler: workflowDefinitionScheduler,
       concurrency: workflowDefinitionConcurrency,
+    }),
+    saveLunaAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-agents:save",
+      tag: WS_METHODS.lunaAgentsSave,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaAgentsRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    deleteLunaAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-agents:delete",
+      tag: WS_METHODS.lunaAgentsDelete,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaAgentsRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    saveLunaSquad: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-squads:save",
+      tag: WS_METHODS.lunaSquadsSave,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaSquadsRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    deleteLunaSquad: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-squads:delete",
+      tag: WS_METHODS.lunaSquadsDelete,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaSquadsRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    createLunaTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-tasks:create",
+      tag: WS_METHODS.lunaTasksCreate,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    updateLunaTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-tasks:update",
+      tag: WS_METHODS.lunaTasksUpdate,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    transitionLunaTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-tasks:transition",
+      tag: WS_METHODS.lunaTasksTransition,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    startLunaTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-tasks:start",
+      tag: WS_METHODS.lunaTasksStart,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    deleteLunaTask: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-tasks:delete",
+      tag: WS_METHODS.lunaTasksDelete,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    createLunaDiscussion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:create",
+      tag: WS_METHODS.lunaDiscussionsCreate,
+    }),
+    controlLunaDiscussion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:control",
+      tag: WS_METHODS.lunaDiscussionsControl,
+    }),
+    replyLunaDiscussion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:reply",
+      tag: WS_METHODS.lunaDiscussionsReply,
+    }),
+    newTopicLunaDiscussion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:new-topic",
+      tag: WS_METHODS.lunaDiscussionsNewTopic,
+    }),
+    updateLunaDiscussionMeta: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:update-meta",
+      tag: WS_METHODS.lunaDiscussionsUpdateMeta,
+    }),
+    addLunaDiscussionMember: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:add-member",
+      tag: WS_METHODS.lunaDiscussionsAddMember,
+    }),
+    removeLunaDiscussionMember: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:remove-member",
+      tag: WS_METHODS.lunaDiscussionsRemoveMember,
+    }),
+    deleteLunaDiscussion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-discussions:delete",
+      tag: WS_METHODS.lunaDiscussionsDelete,
     }),
     createGuestShare: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:guest-share:create",

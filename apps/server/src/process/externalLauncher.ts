@@ -114,6 +114,8 @@ const CommandLookupEnvConfig = Config.all({
   path: Config.String("path").pipe(Config.option),
   PATHEXT: Config.String("PATHEXT").pipe(Config.option),
   HOME: Config.String("HOME").pipe(Config.option),
+  USERPROFILE: Config.String("USERPROFILE").pipe(Config.option),
+  APPDATA: Config.String("APPDATA").pipe(Config.option),
   LOCALAPPDATA: Config.String("LOCALAPPDATA").pipe(Config.option),
   ProgramFiles: Config.String("ProgramFiles").pipe(Config.option),
   ProgramW6432: Config.String("ProgramW6432").pipe(Config.option),
@@ -573,13 +575,25 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
         Effect.map((info) => info.type === "Directory"),
         Effect.orElseSucceed(() => false),
       ));
+    const normalizeForEditor = platform === "win32" && editorDef.launchStyle === "line-column";
+    const editorTarget = normalizeForEditor ? normalizeWindowsPath(target) : target;
+    const editorProjectRoot =
+      normalizeForEditor && input.projectRoot !== undefined
+        ? normalizeWindowsPath(input.projectRoot)
+        : input.projectRoot;
     return {
       editor: editorDef.id,
       target: input.cwd,
       command,
       args: [
         ...baseArgs,
-        ...resolveCommandEditorArgs(editorDef, target, isDirectory, input.projectRoot, position),
+        ...resolveCommandEditorArgs(
+          editorDef,
+          editorTarget,
+          isDirectory,
+          editorProjectRoot,
+          position,
+        ),
       ],
     };
   }
@@ -609,7 +623,7 @@ const resolveEditorLaunch = Effect.fn("resolveEditorLaunch")(function* (
     return {
       ...powerShellFileManagerLaunch(
         target,
-        `Invoke-Item -LiteralPath ${escapePowerShellStringLiteral(normalizeWindowsFileManagerPath(target))}`,
+        `Invoke-Item -LiteralPath ${escapePowerShellStringLiteral(normalizeWindowsPath(target))}`,
         resolvePowerShellPath(env),
       ),
       detached: WINDOWS_POWERSHELL_DETACHED,
@@ -650,7 +664,7 @@ function powerShellFileManagerLaunch(
   };
 }
 
-function normalizeWindowsFileManagerPath(target: string): string {
+function normalizeWindowsPath(target: string): string {
   return target.replaceAll("/", "\\");
 }
 
@@ -677,7 +691,7 @@ const resolveFileManagerRevealLaunch = Effect.fn("resolveFileManagerRevealLaunch
 
   if (platform === "win32") {
     const path = yield* Path.Path.pipe(Effect.provide(NodePath.layerWin32));
-    const windowsTarget = normalizeWindowsFileManagerPath(target);
+    const windowsTarget = normalizeWindowsPath(target);
     return {
       ...powerShellFileManagerLaunch(
         target,
@@ -799,7 +813,7 @@ const revealWindowsItem = Effect.fn("externalLauncher.revealWindowsItem")(functi
   target: string,
 ) {
   const command = `${resolveWindowsRoot(yield* readBrowserLaunchEnv)}\\explorer.exe`;
-  const args = [`/select,"${normalizeWindowsFileManagerPath(target)}"`];
+  const args = [`/select,"${normalizeWindowsPath(target)}"`];
   yield* (yield* WindowsVerbatimSpawn)(command, args).pipe(
     Effect.mapError(
       (cause) =>

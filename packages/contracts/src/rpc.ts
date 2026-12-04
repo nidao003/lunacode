@@ -149,6 +149,59 @@ import {
   WorktreeSetupSubscribeInput,
 } from "./worktreeSetup.ts";
 import {
+  LunaAgentPresetDeleteInput,
+  LunaAgentPresetDeleteResult,
+  LunaAgentPresetListInput,
+  LunaAgentPresetListResult,
+  LunaAgentPresetSaveResult,
+  LunaAgentPresetUpsertInput,
+  LunaAgentStoreError,
+  LunaSquadDeleteInput,
+  LunaSquadDeleteResult,
+  LunaSquadListInput,
+  LunaSquadListResult,
+  LunaSquadSaveResult,
+  LunaSquadUpsertInput,
+} from "./lunaAgents.ts";
+import {
+  LunaTaskCreateInput,
+  LunaTaskCreateResult,
+  LunaTaskDeleteInput,
+  LunaTaskDeleteResult,
+  LunaTaskListInput,
+  LunaTaskListResult,
+  LunaTaskStartInput,
+  LunaTaskStartResult,
+  LunaTaskStoreError,
+  LunaTaskTransitionInput,
+  LunaTaskTransitionResult,
+  LunaTaskUpdateInput,
+  LunaTaskUpdateResult,
+} from "./lunaTasks.ts";
+import {
+  LunaDiscussionAddMemberInput,
+  LunaDiscussionAddMemberResult,
+  LunaDiscussionControlInput,
+  LunaDiscussionControlResult,
+  LunaDiscussionCreateInput,
+  LunaDiscussionCreateResult,
+  LunaDiscussionDeleteInput,
+  LunaDiscussionDeleteResult,
+  LunaDiscussionError,
+  LunaDiscussionGetInput,
+  LunaDiscussionGetResult,
+  LunaDiscussionListInput,
+  LunaDiscussionListResult,
+  LunaDiscussionNewTopicInput,
+  LunaDiscussionNewTopicResult,
+  LunaDiscussionRemoveMemberInput,
+  LunaDiscussionRemoveMemberResult,
+  LunaDiscussionReplyInput,
+  LunaDiscussionReplyResult,
+  LunaDiscussionUpdateMetaInput,
+  LunaDiscussionUpdateMetaResult,
+} from "./lunaDiscussions.ts";
+import {
   GitActionProgressEvent,
   VcsSwitchRefInput,
   VcsSwitchRefResult,
@@ -758,6 +811,30 @@ export const WS_METHODS = {
   subscribeServerLifecycle: "subscribeServerLifecycle",
   subscribeAuthAccess: "subscribeAuthAccess",
   subscribeResourceTelemetry: "subscribeResourceTelemetry",
+
+  lunaAgentsList: "luna.agents.list",
+  lunaAgentsSave: "luna.agents.save",
+  lunaAgentsDelete: "luna.agents.delete",
+  lunaSquadsList: "luna.squads.list",
+  lunaSquadsSave: "luna.squads.save",
+  lunaSquadsDelete: "luna.squads.delete",
+  lunaTasksList: "luna.tasks.list",
+  lunaTasksCreate: "luna.tasks.create",
+  lunaTasksUpdate: "luna.tasks.update",
+  lunaTasksTransition: "luna.tasks.transition",
+  lunaTasksStart: "luna.tasks.start",
+  lunaTasksDelete: "luna.tasks.delete",
+  lunaDiscussionsList: "luna.discussions.list",
+  lunaDiscussionsSubscribe: "luna.discussions.subscribe",
+  lunaDiscussionsGet: "luna.discussions.get",
+  lunaDiscussionsCreate: "luna.discussions.create",
+  lunaDiscussionsControl: "luna.discussions.control",
+  lunaDiscussionsReply: "luna.discussions.reply",
+  lunaDiscussionsNewTopic: "luna.discussions.newTopic",
+  lunaDiscussionsUpdateMeta: "luna.discussions.updateMeta",
+  lunaDiscussionsAddMember: "luna.discussions.addMember",
+  lunaDiscussionsRemoveMember: "luna.discussions.removeMember",
+  lunaDiscussionsDelete: "luna.discussions.delete",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2305,6 +2382,12 @@ const WsOrchestrationV2LaunchThreadRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.la
   error: Schema.Union([OrchestrationV2ThreadLaunchError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2DelegateTaskRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.delegateTask, {
+  payload: OrchestrationV2RpcSchemas.delegateTask.input,
+  success: OrchestrationV2RpcSchemas.delegateTask.output,
+  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2SubscribeShellRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.subscribeShell, {
   payload: OrchestrationV2RpcSchemas.subscribeShell.input,
   success: OrchestrationV2RpcSchemas.subscribeShell.output,
@@ -2441,6 +2524,145 @@ const WsWorkflowsDeleteDefinitionRpc = Rpc.make(WS_METHODS.workflowsDeleteDefini
   payload: WorkflowDefinitionDeleteInput,
   success: WorkflowDefinitionChangeResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsLunaAgentsListRpc = Rpc.make(WS_METHODS.lunaAgentsList, {
+  payload: LunaAgentPresetListInput,
+  success: LunaAgentPresetListResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaAgentsSaveRpc = Rpc.make(WS_METHODS.lunaAgentsSave, {
+  payload: LunaAgentPresetUpsertInput,
+  success: LunaAgentPresetSaveResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaAgentsDeleteRpc = Rpc.make(WS_METHODS.lunaAgentsDelete, {
+  payload: LunaAgentPresetDeleteInput,
+  success: LunaAgentPresetDeleteResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaSquadsListRpc = Rpc.make(WS_METHODS.lunaSquadsList, {
+  payload: LunaSquadListInput,
+  success: LunaSquadListResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaSquadsSaveRpc = Rpc.make(WS_METHODS.lunaSquadsSave, {
+  payload: LunaSquadUpsertInput,
+  success: LunaSquadSaveResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaSquadsDeleteRpc = Rpc.make(WS_METHODS.lunaSquadsDelete, {
+  payload: LunaSquadDeleteInput,
+  success: LunaSquadDeleteResult,
+  error: Schema.Union([LunaAgentStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksListRpc = Rpc.make(WS_METHODS.lunaTasksList, {
+  payload: LunaTaskListInput,
+  success: LunaTaskListResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksCreateRpc = Rpc.make(WS_METHODS.lunaTasksCreate, {
+  payload: LunaTaskCreateInput,
+  success: LunaTaskCreateResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksUpdateRpc = Rpc.make(WS_METHODS.lunaTasksUpdate, {
+  payload: LunaTaskUpdateInput,
+  success: LunaTaskUpdateResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksTransitionRpc = Rpc.make(WS_METHODS.lunaTasksTransition, {
+  payload: LunaTaskTransitionInput,
+  success: LunaTaskTransitionResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksStartRpc = Rpc.make(WS_METHODS.lunaTasksStart, {
+  payload: LunaTaskStartInput,
+  success: LunaTaskStartResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTasksDeleteRpc = Rpc.make(WS_METHODS.lunaTasksDelete, {
+  payload: LunaTaskDeleteInput,
+  success: LunaTaskDeleteResult,
+  error: Schema.Union([LunaTaskStoreError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsListRpc = Rpc.make(WS_METHODS.lunaDiscussionsList, {
+  payload: LunaDiscussionListInput,
+  success: LunaDiscussionListResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsSubscribeRpc = Rpc.make(WS_METHODS.lunaDiscussionsSubscribe, {
+  payload: LunaDiscussionListInput,
+  success: LunaDiscussionListResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsLunaDiscussionsGetRpc = Rpc.make(WS_METHODS.lunaDiscussionsGet, {
+  payload: LunaDiscussionGetInput,
+  success: LunaDiscussionGetResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsCreateRpc = Rpc.make(WS_METHODS.lunaDiscussionsCreate, {
+  payload: LunaDiscussionCreateInput,
+  success: LunaDiscussionCreateResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsControlRpc = Rpc.make(WS_METHODS.lunaDiscussionsControl, {
+  payload: LunaDiscussionControlInput,
+  success: LunaDiscussionControlResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsReplyRpc = Rpc.make(WS_METHODS.lunaDiscussionsReply, {
+  payload: LunaDiscussionReplyInput,
+  success: LunaDiscussionReplyResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsNewTopicRpc = Rpc.make(WS_METHODS.lunaDiscussionsNewTopic, {
+  payload: LunaDiscussionNewTopicInput,
+  success: LunaDiscussionNewTopicResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsUpdateMetaRpc = Rpc.make(WS_METHODS.lunaDiscussionsUpdateMeta, {
+  payload: LunaDiscussionUpdateMetaInput,
+  success: LunaDiscussionUpdateMetaResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsAddMemberRpc = Rpc.make(WS_METHODS.lunaDiscussionsAddMember, {
+  payload: LunaDiscussionAddMemberInput,
+  success: LunaDiscussionAddMemberResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsRemoveMemberRpc = Rpc.make(WS_METHODS.lunaDiscussionsRemoveMember, {
+  payload: LunaDiscussionRemoveMemberInput,
+  success: LunaDiscussionRemoveMemberResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaDiscussionsDeleteRpc = Rpc.make(WS_METHODS.lunaDiscussionsDelete, {
+  payload: LunaDiscussionDeleteInput,
+  success: LunaDiscussionDeleteResult,
+  error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
 });
 
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
@@ -2630,6 +2852,29 @@ export const WsRpcGroup = RpcGroup.make(
   WsWorkflowsGetDefinitionRpc,
   WsWorkflowsSaveDefinitionRpc,
   WsWorkflowsDeleteDefinitionRpc,
+  WsLunaAgentsListRpc,
+  WsLunaAgentsSaveRpc,
+  WsLunaAgentsDeleteRpc,
+  WsLunaSquadsListRpc,
+  WsLunaSquadsSaveRpc,
+  WsLunaSquadsDeleteRpc,
+  WsLunaTasksListRpc,
+  WsLunaTasksCreateRpc,
+  WsLunaTasksUpdateRpc,
+  WsLunaTasksTransitionRpc,
+  WsLunaTasksStartRpc,
+  WsLunaTasksDeleteRpc,
+  WsLunaDiscussionsListRpc,
+  WsLunaDiscussionsSubscribeRpc,
+  WsLunaDiscussionsGetRpc,
+  WsLunaDiscussionsCreateRpc,
+  WsLunaDiscussionsControlRpc,
+  WsLunaDiscussionsReplyRpc,
+  WsLunaDiscussionsNewTopicRpc,
+  WsLunaDiscussionsUpdateMetaRpc,
+  WsLunaDiscussionsAddMemberRpc,
+  WsLunaDiscussionsRemoveMemberRpc,
+  WsLunaDiscussionsDeleteRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,
@@ -2797,6 +3042,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetOlderSettledThreadsRpc,
   WsOrchestrationV2GetThreadProjectionRpc,
   WsOrchestrationV2LaunchThreadRpc,
+  WsOrchestrationV2DelegateTaskRpc,
   WsOrchestrationV2SubscribeShellRpc,
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,

@@ -1,4 +1,5 @@
 import { OrchestrationMessageContext } from "./composerContext.ts";
+import { LunaAgentAccessMode, LunaAgentPresetId } from "./lunaAgents.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -4127,6 +4128,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
+  delegateTask: "orchestration.delegateTask",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   subscribeCommandOutput: "orchestration.subscribeCommandOutput",
@@ -4214,6 +4216,39 @@ export const OrchestrationV2DispatchCommandResult = Schema.Struct({
   sequence: NonNegativeInt,
 });
 export type OrchestrationV2DispatchCommandResult = typeof OrchestrationV2DispatchCommandResult.Type;
+
+export const OrchestrationV2DelegationRole = Schema.Literals([
+  "implementation",
+  "research",
+  "review",
+  "design",
+  "test",
+  "general",
+]);
+export type OrchestrationV2DelegationRole = typeof OrchestrationV2DelegationRole.Type;
+
+export const OrchestrationV2DelegateTaskInput = Schema.Struct({
+  commandId: CommandId,
+  parentThreadId: ThreadId,
+  task: TrimmedNonEmptyString,
+  title: Schema.optional(TrimmedNonEmptyString),
+  role: Schema.optional(OrchestrationV2DelegationRole),
+  modelSelection: ModelSelection,
+  isolation: Schema.optional(Schema.Literals(["shared", "worktree"])),
+  accessMode: Schema.optional(LunaAgentAccessMode),
+  agentPresetId: Schema.optional(LunaAgentPresetId),
+  agentName: Schema.optional(TrimmedNonEmptyString),
+  agentPrompt: Schema.optional(Schema.String),
+  creationSource: Schema.optional(OrchestrationV2CreationSource),
+});
+export type OrchestrationV2DelegateTaskInput = typeof OrchestrationV2DelegateTaskInput.Type;
+
+export const OrchestrationV2DelegateTaskResult = Schema.Struct({
+  taskId: NodeId,
+  childThreadId: ThreadId,
+  sequence: NonNegativeInt,
+});
+export type OrchestrationV2DelegateTaskResult = typeof OrchestrationV2DelegateTaskResult.Type;
 
 export const OrchestrationV2GetThreadProjectionInput = Schema.Struct({
   threadId: ThreadId,
@@ -4844,6 +4879,10 @@ export const OrchestrationV2RpcSchemas = {
   launchThread: {
     input: OrchestrationV2ThreadLaunchInput,
     output: OrchestrationV2ThreadLaunchResult,
+  },
+  delegateTask: {
+    input: OrchestrationV2DelegateTaskInput,
+    output: OrchestrationV2DelegateTaskResult,
   },
   subscribeShell: {
     input: OrchestrationV2SubscribeShellInput,

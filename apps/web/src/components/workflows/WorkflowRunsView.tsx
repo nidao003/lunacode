@@ -9,11 +9,19 @@ import { cn } from "../../lib/utils";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../ui/empty";
 import { ScrollArea } from "../ui/scroll-area";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { LunaQuickRunBar } from "../../lunacode/workflows/LunaWorkflowRunEnhancements";
+import { LunaWorkflowsEmptyActions } from "../../lunacode/workflows/LunaWorkflowsOnboarding";
 import {
   RelativeLabel,
   WorkflowChip,
@@ -63,9 +71,11 @@ const NOTHING: Record<WorkflowListTab, string> = {
 export function WorkflowsEmpty({
   title,
   description,
+  children,
 }: {
   readonly title: string;
   readonly description: ReactNode;
+  readonly children?: ReactNode;
 }) {
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -77,6 +87,7 @@ export function WorkflowsEmpty({
           <EmptyTitle>{title}</EmptyTitle>
           <EmptyDescription>{description}</EmptyDescription>
         </EmptyHeader>
+        {children ? <EmptyContent>{children}</EmptyContent> : null}
       </Empty>
     </div>
   );
@@ -198,7 +209,13 @@ export function WorkflowRunsView({
             </a>
           </T>
         }
-      />,
+      >
+        <LunaWorkflowsEmptyActions
+          environmentId={environmentId}
+          onOpenDefinitions={onOpenDefinitions}
+          onSeeded={() => onOpenDefinitions()}
+        />
+      </WorkflowsEmpty>,
     );
   }
   // A skipped run opened by its link is shown all the same.

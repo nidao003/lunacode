@@ -10175,17 +10175,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const parentRun = parentProjection.runs.find(
         (candidate) => candidate.id === command.parentRunId,
       );
-      if (
-        parentRun === undefined ||
-        !(isActiveRun(parentRun) || (yield* backgroundSubagentOutlivesRun(parentRun)))
-      ) {
+      const allowParentRun =
+        command.createdBy === "user"
+          ? parentRun !== undefined &&
+            parentRun.rootNodeId !== null &&
+            parentProjection.thread.archivedAt === null &&
+            parentProjection.thread.deletedAt === null
+          : parentRun !== undefined &&
+            (isActiveRun(parentRun) || (yield* backgroundSubagentOutlivesRun(parentRun)));
+      if (parentRun === undefined || !allowParentRun) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
           cause: `Parent run ${command.parentRunId} is not active.`,
         });
       }
-      if (yield* stopReachedRun(command, command.parentThreadId, parentRun.id)) {
+      const parentStopping =
+        (command.createdBy !== "user" || isActiveRun(parentRun)) &&
+        (yield* stopReachedRun(command, command.parentThreadId, parentRun.id));
+      if (parentStopping) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -10320,6 +10328,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         result: null,
       };
       const emitEvent = emit(events, command);
+
+      if (
+        command.createdBy === "user" &&
+        parentRun.delegatedCompletion?.disposition === "stopped"
+      ) {
+        yield* emitEvent({
+          type: "run.updated",
+          threadId: command.parentThreadId,
+          runId: parentRun.id,
+          ...(parentRun.rootNodeId === null ? {} : { nodeId: parentRun.rootNodeId }),
+          providerInstanceId: parentRun.providerInstanceId,
+          occurredAt: now,
+          payload: {
+            ...parentRun,
+            delegatedCompletion: {
+              ...parentRun.delegatedCompletion,
+              disposition: "open",
+              reopenedAfterStop: true,
+            },
+          },
+        });
+      }
 
       yield* emitEvent({
         type: "thread.created",

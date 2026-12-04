@@ -96,6 +96,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.workflowsDeleteDefinition]: AuthTerminalOperateScope,
   // Force stop kills agent processes, as Stop on a terminal does.
   [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: AuthOrchestrationOperateScope,
+  [ORCHESTRATION_V2_WS_METHODS.delegateTask]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
   [WS_METHODS.peerLinksLink]: AuthAccessWriteScope,
@@ -106,6 +107,23 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.peerLinksPairLink]: AuthAccessWriteScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaAgentsSave]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaAgentsDelete]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaSquadsSave]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaSquadsDelete]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaTasksCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaTasksUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaTasksTransition]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaTasksStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaTasksDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsControl]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsReply]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsNewTopic]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsUpdateMeta]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsAddMember]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsRemoveMember]: AuthOrchestrationOperateScope,
+  [WS_METHODS.lunaDiscussionsDelete]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

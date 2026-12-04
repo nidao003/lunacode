@@ -27,8 +27,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   alternateComposerDispatchAction,
+  type ComposerDispatchMode,
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
+import { LunaComposerSendCard } from "../../lunacode/LunaComposerSendCard";
 
 interface PendingActionState {
   questionIndex: number;
@@ -63,6 +65,8 @@ interface ComposerPrimaryActionsProps {
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
+  onSubmitWithMode?: (mode: ComposerDispatchMode) => void;
+  onSendToNewThread?: () => void;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
@@ -254,6 +258,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
   onSubmitMessage,
+  onSubmitWithMode,
+  onSendToNewThread,
   onResume,
   onPreviousPendingQuestion,
   onInterrupt,
@@ -492,7 +498,37 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
-  const submit = (
+  const sendCardEnabled =
+    hasSendableContent &&
+    !isSendDisabled &&
+    !isBusyOrHeld &&
+    !isEnvironmentUnavailable &&
+    !showResume &&
+    !isEditingQueuedMessage &&
+    onSubmitWithMode !== undefined;
+
+  const submit = sendCardEnabled ? (
+    <LunaComposerSendCard
+      key="submit"
+      disabled={false}
+      isRunning={isRunning}
+      canSteer={canSteer}
+      canInterrupt={canInterrupt}
+      followUpBehavior={followUpBehavior}
+      hasSendableContent={hasSendableContent}
+      alternateShortcutLabel={alternateShortcutLabel}
+      isMac={isMacPlatform(navigator.platform)}
+      compactTokens={compactTokens}
+      keepFullHistory={keepFullHistory}
+      onSubmitWithMode={onSubmitWithMode}
+      canSendToNewThread={onSendToNewThread !== undefined}
+      onInterrupt={onInterrupt}
+      {...(onSendToNewThread ? { onSendToNewThread } : {})}
+      {...(onToggleKeepFullHistory ? { onToggleKeepFullHistory } : {})}
+    >
+      {sendButton}
+    </LunaComposerSendCard>
+  ) : (
     <Tooltip key="submit">
       <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
       <TooltipPopup>{submitTooltip}</TooltipPopup>

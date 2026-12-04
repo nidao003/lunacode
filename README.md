@@ -120,18 +120,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. Export an offline linux/amd64 .tar.gz archive for manual server upload
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:0.1.13 \
-  --export-tar ./lunacode-connect-0.1.13-linux-amd64.tar.gz
+  --tag lunacode-connect:1.0.0 \
+  --export-tar ./lunacode-connect-1.0.0-linux-amd64.tar.gz
 
 # Import and start on the target server:
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-0.1.13-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.0.0-linux-amd64.tar.gz
 
 # C. Build & push a multi-arch image (amd64 + arm64) to your own Docker Hub repo
 docker login -u <your-dockerhub-username>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <your-dockerhub-username>/lunacode-connect:latest \
-  --tag <your-dockerhub-username>/lunacode-connect:0.1.13 \
+  --tag <your-dockerhub-username>/lunacode-connect:1.0.0 \
   --push
 ```
 

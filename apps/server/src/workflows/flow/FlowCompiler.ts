@@ -520,6 +520,28 @@ const runAgentNode = Effect.fn("FlowCompiler.runAgentNode")(function* (
     sections.push(`[Skills: ${node.skills.join(", ")}]`);
   }
   sections.push(rendered.text);
+
+  if (
+    ctx.trigger.kind === "manual" &&
+    typeof ctx.payload === "object" &&
+    ctx.payload !== null &&
+    !Array.isArray(ctx.payload)
+  ) {
+    const payloadRecord = ctx.payload as Record<string, unknown>;
+    const rawManualGoal =
+      typeof payloadRecord.prompt === "string"
+        ? payloadRecord.prompt
+        : typeof payloadRecord.task === "string"
+          ? payloadRecord.task
+          : "";
+    const manualGoal = rawManualGoal.trim();
+    const mentionsPayloadGoal =
+      node.promptTemplate.includes("payload.prompt") ||
+      node.promptTemplate.includes("payload.task");
+    if (manualGoal.length > 0 && !mentionsPayloadGoal) {
+      sections.push(`[Manual Dispatch Task Goal]\n${manualGoal}`);
+    }
+  }
   const brief = sections.join("\n\n");
 
   const upstreamThread =

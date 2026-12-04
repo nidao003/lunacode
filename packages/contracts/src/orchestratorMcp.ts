@@ -658,6 +658,22 @@ export const OrchestratorMcpModelOption = Schema.Struct({
 });
 export type OrchestratorMcpModelOption = typeof OrchestratorMcpModelOption.Type;
 
+export const OrchestratorMcpProviderQuotaStatus = Schema.Literals([
+  "ok",
+  "tight",
+  "exhausted",
+  "unknown",
+]);
+export type OrchestratorMcpProviderQuotaStatus = typeof OrchestratorMcpProviderQuotaStatus.Type;
+
+export const OrchestratorMcpProviderQuota = Schema.Struct({
+  status: OrchestratorMcpProviderQuotaStatus,
+  maxUsedPercent: Schema.optional(Schema.Number),
+  resetsAt: Schema.optional(IsoDateTime),
+  exhaustedWindowLabel: Schema.optional(Schema.String),
+});
+export type OrchestratorMcpProviderQuota = typeof OrchestratorMcpProviderQuota.Type;
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
@@ -678,6 +694,7 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),
+  quota: Schema.optional(OrchestratorMcpProviderQuota),
 });
 export type OrchestratorMcpProviderCapability = typeof OrchestratorMcpProviderCapability.Type;
 

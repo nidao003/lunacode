@@ -4,19 +4,21 @@ import {
   resolveProviderSkillSourceKind,
   type ProviderSkillSourceKind,
 } from "@t3tools/client-runtime/providerSkills";
-import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ProjectEntry,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-  type PullRequestContextMetadata,
-  type ScopedThreadRef,
-  type ServerProviderSkill,
-  type ServerProviderSlashCommand,
+import type {
+  EnvironmentId,
+  EnvironmentMachineKind,
+  LunaAgentPreset,
+  ProjectEntry,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  PullRequestContextMetadata,
+  ScopedThreadRef,
+  ServerProviderSkill,
+  ServerProviderSlashCommand,
 } from "@t3tools/contracts";
 import {
   BlocksIcon,
+  BotIcon,
   FolderIcon,
   MessagesSquareIcon,
   PackageIcon,
@@ -24,6 +26,7 @@ import {
   UserRoundIcon,
   type LucideIcon,
 } from "lucide-react";
+import { LunaAgentMentionBadge } from "../../lunacode/agents/LunaAgentMentionBadge";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 
@@ -102,6 +105,13 @@ export type ComposerCommandItem =
       providerDisplayName: string;
       acpRegistryAgentId: string | undefined;
       acpRegistryIconUrl: string | undefined;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
+      type: "luna-agent";
+      agent: LunaAgentPreset;
       label: string;
       description: string;
     };
@@ -283,6 +293,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
           iconClassName="size-4"
         />
       ) : null}
+      {props.item.type === "luna-agent" ? (
+        <BotIcon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+      ) : null}
       {pullRequestPresentation ? (
         <pullRequestPresentation.Icon
           role="img"
@@ -320,6 +333,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
             kind={skillSourceKind}
             showSkillSuffix={props.triggerKind === "skill"}
           />
+        ) : null}
+        {props.item.type === "luna-agent" ? (
+          <LunaAgentMentionBadge accessMode={props.item.agent.accessMode} />
         ) : null}
       </span>
     </CommandItem>

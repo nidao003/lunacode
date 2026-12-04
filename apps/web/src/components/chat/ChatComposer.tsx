@@ -2,6 +2,11 @@ import { copySnapshot } from "./copySnapshot";
 import { type LunaContextTelemetry } from "../../lunacode/contextTelemetry";
 import { type DeterministicHandoffResult } from "../../lunacode/handoffBuilder";
 import { LunaContextFooterBar } from "../../lunacode/LunaContextFooterBar";
+import {
+  LunaDelegationDialog,
+  LunaDelegationTriggerButton,
+} from "../../lunacode/LunaDelegationDialog";
+import { formatLunaAgentDraftMention } from "../../lunacode/agents/LunaAgentMentionBadge";
 import { LunaPendingApprovalBanner } from "../../lunacode/LunaPendingApprovalBanner";
 import { VoiceInputSetup } from "./VoiceInputSetup";
 import { useComposerTypingGuard } from "./useComposerTypingGuard";
@@ -552,6 +557,7 @@ export interface ChatComposerProps {
   lunaProviderDriver?: ProviderDriverKind | null | undefined;
   onBuildLunaHandoff?: (() => DeterministicHandoffResult) | undefined;
   onOpenLunaHandoffThread?: ((markdown: string) => void) | undefined;
+  onSendToNewThread?: (() => void) | undefined;
 }
 
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
@@ -1170,6 +1176,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     null,
   );
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
+  const [mentionDelegateRequest, setMentionDelegateRequest] = useState<{
+    readonly presetId: string;
+    readonly goal: string;
+  } | null>(null);
   const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
   const hasMultilinePrompt = prompt.includes("\n") || hasWrappedPrompt;
   // A pending question stays expanded: its card moves into the banner dock,
@@ -2322,6 +2332,38 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
+    if (item.type === "luna-agent") {
+      if (trigger.kind !== "path") return;
+      const canDelegateHere = routeKind === "server" && threadHasStarted(activeThread);
+      if (canDelegateHere) {
+        const removeEnd =
+          snapshot.value[trigger.rangeEnd] === " " ? trigger.rangeEnd + 1 : trigger.rangeEnd;
+        const remainingGoal = (
+          snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(removeEnd)
+        ).trim();
+        const applied = applyPromptReplacement(trigger.rangeStart, removeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, removeEnd),
+        });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+          setMentionDelegateRequest({ presetId: item.agent.id, goal: remainingGoal });
+        }
+        return;
+      }
+      const replacement = formatLunaAgentDraftMention(item.agent);
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      if (applied) {
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
   };
   const onSelectComposerItemStable = useStableCallback(onSelectComposerItem);
 
@@ -2559,6 +2601,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
+  const handleSubmitWithMode = (mode: ComposerDispatchMode) => {
+    submitComposer(undefined, mode);
+  };
+  const handleSubmitWithModeStable = useStableCallback(handleSubmitWithMode);
   const submitCitationAndSend = () => {
     return submitComposer(
       undefined,
@@ -2644,6 +2690,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem?: boolean) => {
     if (key === "Escape" && composerSendHeld && !event.isComposing) {
       cancelHeldSend();
+      return true;
+    }
+    if (
+      key === "Enter" &&
+      !event.isComposing &&
+      (event.metaKey || event.ctrlKey) &&
+      event.shiftKey &&
+      !event.altKey &&
+      !composerTrigger &&
+      props.onSendToNewThread &&
+      promptRef.current.trim().length > 0
+    ) {
+      props.onSendToNewThread();
       return true;
     }
     return composerCommandKeyHandler({
@@ -4216,8 +4275,23 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     "hidden sm:flex",
                 )}
               >
-                {composerAttachButton && !dictationTakesFooter ? (
-                  <div className="me-2">{composerAttachButton}</div>
+                {!dictationTakesFooter && (composerAttachButton || !showProviderUnavailable) ? (
+                  <div className="me-2 flex shrink-0 items-center gap-0.5">
+                    {composerAttachButton}
+                    {!showProviderUnavailable ? (
+                      <LunaDelegationTriggerButton
+                        environmentId={environmentId}
+                        parentThreadId={routeKind === "draft" ? null : activeThreadId}
+                        projectId={activeProjectId}
+                        canDelegateOnThread={
+                          routeKind === "server" && threadHasStarted(activeThread)
+                        }
+                        offersWorktree={gitCwd !== null}
+                        defaultModelSelection={selectedModelSelection}
+                        getDraftPrompt={() => promptRef.current}
+                      />
+                    ) : null}
+                  </div>
                 ) : null}
                 <div
                   data-chat-composer-actions="right"
@@ -4285,6 +4359,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
                     onSubmitMessage={handleSubmitMessageStable}
+                    onSubmitWithMode={handleSubmitWithModeStable}
+                    onSendToNewThread={props.onSendToNewThread}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                     onInterrupt={handleInterruptPrimaryActionStable}
@@ -4359,6 +4435,22 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           </div>
         </ComposerSurface.Main>
       </div>
+      {mentionDelegateRequest ? (
+        <LunaDelegationDialog
+          open={mentionDelegateRequest !== null}
+          onOpenChange={(next) => {
+            if (!next) setMentionDelegateRequest(null);
+          }}
+          environmentId={environmentId}
+          parentThreadId={routeKind === "draft" ? null : activeThreadId}
+          projectId={activeProjectId}
+          canDelegateOnThread={routeKind === "server" && threadHasStarted(activeThread)}
+          offersWorktree={gitCwd !== null}
+          defaultModelSelection={selectedModelSelection}
+          initialPresetId={mentionDelegateRequest.presetId}
+          initialGoal={mentionDelegateRequest.goal}
+        />
+      ) : null}
     </form>
   );
 });

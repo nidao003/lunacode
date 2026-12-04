@@ -26,6 +26,7 @@ import {
 import { deriveLunaContextTelemetry } from "../lunacode/contextTelemetry";
 import { composerOwnsPendingApprovals } from "../lunacode/approvalPresentation";
 import { buildDeterministicHandoff } from "../lunacode/handoffBuilder";
+import { LunaDraftModeSwitch } from "../lunacode/discussions/LunaDraftModeSwitch";
 import { usePullRequestDraftThread } from "./chat/usePullRequestDraftThread";
 import { usePullRequestLinking } from "../hooks/usePullRequestLinking";
 import { useComposerSelection } from "./chat/useComposerSelection";
@@ -79,6 +80,9 @@ import {
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
+  CommandId,
+  GitRefName,
+  TrimmedNonEmptyString,
   type AssistantCitation,
   type ResponseContextRecord,
   type ChatFileAttachment,
@@ -231,7 +235,7 @@ import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
 import { projectScriptIdFromCommand } from "~/projectScripts";
-import { newMessageId } from "~/lib/utils";
+import { newMessageId, randomUUID } from "~/lib/utils";
 import {
   isInSideChatPane,
   resolveThreadOpenRoute,
@@ -283,6 +287,7 @@ import { revisionedQuery } from "../state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { launchThreadCommand } from "../state/orchestration";
 import { threadEnvironment } from "../state/threads";
 import {
   resolveProviderSkillsForCwd,
@@ -531,6 +536,11 @@ export default function ChatView(props: ChatViewProps) {
   });
   const loadEarlierThreadHistory = useAtomCommand(threadEnvironment.loadEarlierHistory, {
     label: "load earlier thread history",
+    reportFailure: false,
+  });
+  const canLaunchNewThread = useAtomValue(launchThreadCommand.permissionAtom(environmentId));
+  const launchNewThreadFromComposer = useAtomCommand(launchThreadCommand, {
+    label: "composer send to new thread",
     reportFailure: false,
   });
   const { environments } = useEnvironments();
@@ -3301,6 +3311,54 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const onOpenLunaHandoffThreadStable = useStableCallback(onOpenLunaHandoffThread);
+  const onSendToNewThread = async () => {
+    const text = (composerRef.current?.getSendContext().prompt ?? promptRef.current).trim();
+    if (!text || !activeProject || !canLaunchNewThread) return;
+    const modelSelection =
+      composerRef.current?.getSendContext().selectedModelSelection ??
+      activeThread?.modelSelection ??
+      activeProjectDefaultModelSelection;
+    if (!modelSelection) return;
+    const titleText = text.split(/\r?\n/, 1)[0]?.trim().slice(0, 60) || activeProject.title;
+    const workspaceStrategy =
+      activeThread?.worktreePath && activeThreadBranch
+        ? {
+            type: "worktree" as const,
+            baseRef: GitRefName.make(activeThreadBranch),
+            startFromOrigin: false,
+          }
+        : { type: "root" as const };
+    const result = await launchNewThreadFromComposer({
+      environmentId,
+      input: {
+        commandId: CommandId.make(`web:send-new:${randomUUID()}`),
+        creationSource: "web",
+        projectId: activeProject.id,
+        title: TrimmedNonEmptyString.make(titleText),
+        generateTitle: true,
+        modelSelection,
+        runtimeMode,
+        interactionMode: activeThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
+        workspaceStrategy,
+        initialMessage: { text, attachments: [] },
+      },
+    });
+    if (result._tag === "Failure") {
+      if (!isAtomCommandInterrupted(result)) {
+        setThreadError(activeThreadId, String(squashAtomCommandFailure(result)));
+      }
+      return;
+    }
+    setComposerDraftPrompt(composerDraftTarget, "");
+    promptRef.current = "";
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams({ environmentId, threadId: result.value.threadId }),
+    });
+  };
+  const onSendToNewThreadStable = useStableCallback(() => {
+    void onSendToNewThread();
+  });
   // Read from the projection the footer renders, so the scroll below sees the new message.
   const pendingGuestMessageIds =
     serverProjection?.thread.guestShare?.messages.flatMap((message) =>
@@ -3885,6 +3943,14 @@ export default function ChatView(props: ChatViewProps) {
                             : undefined
                         }
                       >
+                        {routeKind === "draft" ? (
+                          <div className="mb-3 flex justify-center">
+                            <LunaDraftModeSwitch
+                              mode="single"
+                              activeProjectId={activeProject?.id ?? null}
+                            />
+                          </div>
+                        ) : null}
                         <DraftHeroHeadline
                           draftId={draftId}
                           activeProjectRef={activeProjectRef}
@@ -4067,6 +4133,11 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 onOpenLunaHandoffThread={
                                   activeProject ? onOpenLunaHandoffThreadStable : undefined
+                                }
+                                onSendToNewThread={
+                                  isServerThread && activeProject && canLaunchNewThread
+                                    ? onSendToNewThreadStable
+                                    : undefined
                                 }
                                 onSend={onComposerSendStable}
                                 captureDetachedSend={captureDetachedSend}

@@ -145,6 +145,10 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import {
+  evaluateProviderDelegationQuota,
+  formatQuotaExhaustedGuidance,
+} from "../lunacode/delegationQuota.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -1762,12 +1766,24 @@ const make = Effect.gen(function* () {
       const healthyCandidates = candidates.filter(
         (candidate) => providerConstraints(candidate, true).length === 0,
       );
-      const inheritedCandidate = healthyCandidates.find(
+      const now = yield* Clock.currentTimeMillis;
+      const nonExhaustedCandidates = healthyCandidates.filter(
+        (candidate) =>
+          evaluateProviderDelegationQuota(candidate, now, input.target?.model).status !==
+          "exhausted",
+      );
+      const exhaustedCandidates = healthyCandidates.filter(
+        (candidate) =>
+          evaluateProviderDelegationQuota(candidate, now, input.target?.model).status ===
+          "exhausted",
+      );
+      const inheritedNonExhausted = nonExhaustedCandidates.find(
         (candidate) => candidate.instanceId === input.parent.thread.modelSelection.instanceId,
       );
       const orderedCandidates = [
-        ...(inheritedCandidate === undefined ? [] : [inheritedCandidate]),
-        ...healthyCandidates.filter((candidate) => candidate !== inheritedCandidate),
+        ...(inheritedNonExhausted === undefined ? [] : [inheritedNonExhausted]),
+        ...nonExhaustedCandidates.filter((candidate) => candidate !== inheritedNonExhausted),
+        ...exhaustedCandidates,
       ];
       for (const candidate of orderedCandidates) {
         const enabledForProject =
@@ -2880,6 +2896,7 @@ const make = Effect.gen(function* () {
       );
       const inherited = parent?.thread.modelSelection;
       const searchTerms = input.search?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+      const capabilitiesNow = yield* Clock.currentTimeMillis;
       return {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
@@ -2921,6 +2938,7 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const quota = evaluateProviderDelegationQuota(provider, capabilitiesNow);
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
@@ -2944,6 +2962,7 @@ const make = Effect.gen(function* () {
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
+            ...(quota.status === "unknown" ? {} : { quota }),
           };
         }),
         features: {
@@ -3016,6 +3035,47 @@ const make = Effect.gen(function* () {
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
         skipAgentModeRefusal: isRetryOfAcceptedDelegation,
       });
+      if (!isRetryOfAcceptedDelegation) {
+        const targetProvider = providers.find(
+          (candidate) => candidate.instanceId === target.modelSelection.instanceId,
+        );
+        const now = yield* Clock.currentTimeMillis;
+        const quota =
+          targetProvider === undefined
+            ? null
+            : evaluateProviderDelegationQuota(targetProvider, now, target.modelSelection.model);
+        if (targetProvider !== undefined && quota?.status === "exhausted") {
+          const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
+          const settings = yield* serverSettings.getSettings.pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
+          const eligibleInstanceIds = new Set(
+            providers
+              .filter(
+                (candidate) =>
+                  orchestrationCapableInstanceIds.has(candidate.instanceId) &&
+                  (settings === undefined ||
+                    resolveProjectProviderInstanceEnabled(
+                      settings,
+                      parent.thread.projectId,
+                      candidate.instanceId,
+                    )),
+              )
+              .map((candidate) => candidate.instanceId),
+          );
+          return yield* failure(
+            "provider_unavailable",
+            formatQuotaExhaustedGuidance({
+              targetProvider,
+              targetModel: target.modelSelection.model,
+              quota,
+              providers,
+              now,
+              eligibleInstanceIds,
+            }),
+          );
+        }
+      }
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,

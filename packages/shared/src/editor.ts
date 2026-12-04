@@ -11,6 +11,164 @@ import { isCommandAvailable, resolveCommandPath, resolveCommandPaths } from "./s
 
 type Editor = (typeof EDITORS)[number];
 
+type WindowsJetBrainsCandidate =
+  | { readonly kind: "exe"; readonly path: string }
+  | { readonly kind: "shim"; readonly path: string }
+  | { readonly kind: "stale" };
+
+function readWindowsEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(env)) {
+    if (key.toLowerCase() === lower && value) return value;
+  }
+  return undefined;
+}
+
+function normalizeCandidatePath(rawPath: string): string {
+  const useBackslash = rawPath.includes("\\") && !rawPath.startsWith("/");
+  const unified = rawPath.replaceAll(/[\\/]+/g, "/");
+  const driveMatch = /^[A-Za-z]:\//.exec(unified);
+  const prefix = unified.startsWith("//")
+    ? "//"
+    : driveMatch
+      ? driveMatch[0]
+      : unified.startsWith("/")
+        ? "/"
+        : "";
+  const rest = unified.slice(prefix.length);
+  const stack: string[] = [];
+  for (const segment of rest.split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") {
+      if (stack.length > 0 && stack.at(-1) !== "..") {
+        stack.pop();
+      } else if (!prefix) {
+        stack.push("..");
+      }
+    } else {
+      stack.push(segment);
+    }
+  }
+  const joined = `${prefix}${stack.join("/")}`;
+  return useBackslash ? joined.replaceAll("/", "\\") : joined;
+}
+
+function joinSameDirSibling(filePath: string, siblingName: string): string | undefined {
+  const lastSep = Math.max(filePath.lastIndexOf("\\"), filePath.lastIndexOf("/"));
+  if (lastSep < 0) return undefined;
+  return `${filePath.slice(0, lastSep + 1)}${siblingName}`;
+}
+
+/**
+ * Unwraps a Windows `.cmd` / `.bat` launcher (e.g. JetBrains Toolbox shell scripts) into its
+ * underlying `<command>64.exe` or `<command>.exe` target so GUI IDEs spawn detached without cmd.exe.
+ */
+export function extractWindowsJetBrainsShimTarget(
+  scriptPath: string,
+  content: string,
+  command: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const targets = new Set([`${command.toLowerCase()}64.exe`, `${command.toLowerCase()}.exe`]);
+  const scriptSep = scriptPath.includes("\\") ? "\\" : "/";
+  const lastSep = Math.max(scriptPath.lastIndexOf("\\"), scriptPath.lastIndexOf("/"));
+  const scriptDirWithSep = lastSep >= 0 ? `${scriptPath.slice(0, lastSep)}${scriptSep}` : "";
+  const vars = new Map<string, string>();
+
+  const expandBatchVars = (raw: string): string => {
+    let current = raw.replaceAll(/%~dp0/gi, scriptDirWithSep);
+    for (let pass = 0; pass < 2; pass += 1) {
+      const next = current
+        .replaceAll(/%~dp0/gi, scriptDirWithSep)
+        .replaceAll(/%([^%\s]+)%/g, (full, name: string) => {
+          const resolved = vars.get(name.toLowerCase()) ?? readWindowsEnv(env, name);
+          return resolved ?? full;
+        });
+      if (next === current) break;
+      current = next;
+    }
+    return current.replaceAll(/%~dp0/gi, scriptDirWithSep);
+  };
+
+  const tryCandidate = (raw: string): string | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const expanded = expandBatchVars(trimmed);
+    if (/%[^%\s]+%/.test(expanded)) return undefined;
+    if (!expanded.includes("/") && !expanded.includes("\\")) return undefined;
+    const normalized = normalizeCandidatePath(expanded);
+    const base = normalized.split(/[\\/]/).at(-1)?.toLowerCase();
+    return base && targets.has(base) ? normalized : undefined;
+  };
+
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("::") || /^@?rem(?:\s|$)/i.test(line)) continue;
+
+    const setMatch = /^@?set\s+(?:"([^"=]+)=([^"]*)"|([^\s/=][^=\s]*)=(.*))$/i.exec(line);
+    if (setMatch) {
+      const key = (setMatch[1] ?? setMatch[3] ?? "").trim();
+      const rawVal = (setMatch[2] ?? setMatch[4] ?? "").trim().replace(/^"(.*)"$/, "$1");
+      if (key && !key.startsWith("/")) {
+        vars.set(key.toLowerCase(), rawVal);
+        const hit = tryCandidate(rawVal);
+        if (hit) return hit;
+      }
+      continue;
+    }
+
+    for (const match of line.matchAll(/"([^"]*)"/g)) {
+      const hit = tryCandidate(match[1] ?? "");
+      if (hit) return hit;
+    }
+    for (const token of line.replaceAll(/"[^"]*"/g, " ").split(/\s+/)) {
+      const hit = tryCandidate(token);
+      if (hit) return hit;
+    }
+  }
+
+  return undefined;
+}
+
+const resolveWindowsJetBrainsCandidate = Effect.fn("editor.resolveWindowsJetBrainsCandidate")(
+  function* (
+    resolvedPath: string,
+    command: string,
+    env: NodeJS.ProcessEnv,
+  ): Effect.fn.Return<WindowsJetBrainsCandidate, never, FileSystem.FileSystem | Path.Path> {
+    const lower = resolvedPath.toLowerCase();
+    if (lower.endsWith(".exe") || lower.endsWith(".com")) {
+      return { kind: "exe", path: resolvedPath };
+    }
+    if (lower.endsWith(".bat") || lower.endsWith(".cmd")) {
+      for (const exeName of [`${command}64.exe`, `${command}.exe`]) {
+        const sibling = joinSameDirSibling(resolvedPath, exeName);
+        if (!sibling) continue;
+        const siblingResolved = yield* resolveCommandPath(sibling, { env });
+        if (siblingResolved !== null) {
+          return { kind: "exe", path: siblingResolved };
+        }
+      }
+      const fs = yield* FileSystem.FileSystem;
+      const content = yield* fs
+        .readFileString(resolvedPath)
+        .pipe(Effect.orElseSucceed(() => undefined));
+      if (content !== undefined) {
+        const targetExe = extractWindowsJetBrainsShimTarget(resolvedPath, content, command, env);
+        if (targetExe !== undefined) {
+          const targetResolved = yield* resolveCommandPath(targetExe, { env });
+          if (targetResolved !== null) {
+            return { kind: "exe", path: targetResolved };
+          }
+          return { kind: "stale" };
+        }
+      }
+      return { kind: "shim", path: resolvedPath };
+    }
+    return { kind: "exe", path: resolvedPath };
+  },
+);
+
 // The nearest Zed folder identifies the channel, even below a user named zedpreview.
 const isPrereleaseZedPath = (filePath: string) => {
   const install = filePath
@@ -69,10 +227,13 @@ export const resolveEditorCommand = Effect.fn("editor.resolveEditorCommand")(fun
   if (editor.commands === null) return Option.none();
   const baseArgs = "baseArgs" in editor ? editor.baseArgs : [];
   const platform = yield* HostProcess.Platform;
+  const command = editor.commands[0];
+  const jetbrains = editor.launchStyle === "line-column";
   // Prefer Zed's macOS bundle because OpenZFS also installs a zed executable.
   const preferBundle = platform === "darwin" && editor.id === "zed";
   const preferZeditor = platform === "linux" && editor.id === "zed";
   const probeCursor = editor.id === "cursor" && platform !== "win32";
+  const preferWindowsJetBrainsExe = platform === "win32" && jetbrains;
   if (platform === "win32" && editor.id === "zed") {
     const isStable = (resolved: string) => !isPrereleaseZedPath(resolved);
     let firstCommand: string | undefined;
@@ -87,7 +248,7 @@ export const resolveEditorCommand = Effect.fn("editor.resolveEditorCommand")(fun
       if (firstCommand === undefined && matches.length > 0) firstCommand = command;
     }
     if (firstCommand !== undefined) return Option.some({ command: firstCommand, baseArgs });
-  } else if (!preferBundle && !preferZeditor && !probeCursor) {
+  } else if (!preferBundle && !preferZeditor && !probeCursor && !preferWindowsJetBrainsExe) {
     for (const command of editor.commands) {
       if (yield* isCommandAvailable(command, { env })) return Option.some({ command, baseArgs });
     }
@@ -97,8 +258,90 @@ export const resolveEditorCommand = Effect.fn("editor.resolveEditorCommand")(fun
   const fs = yield* FileSystem.FileSystem;
   const home = env.HOME;
   const names = installNames[editor.id] ?? [editor.label];
-  const command = editor.commands[0];
-  const jetbrains = editor.launchStyle === "line-column";
+
+  if (preferWindowsJetBrainsExe) {
+    let fallbackShim: string | undefined;
+    for (const cmdName of new Set([`${command}64`, ...editor.commands])) {
+      const matches = yield* resolveCommandPaths(cmdName, { env, until: () => false });
+      for (const match of matches) {
+        const outcome = yield* resolveWindowsJetBrainsCandidate(match, command, env);
+        if (outcome.kind === "exe") {
+          return Option.some({ command: outcome.path, baseArgs });
+        }
+        if (outcome.kind === "shim" && fallbackShim === undefined) {
+          fallbackShim = outcome.path;
+        }
+      }
+    }
+
+    const localAppData = readWindowsEnv(env, "LOCALAPPDATA");
+    const roots = [
+      ...(localAppData ? [path.join(localAppData, "Programs")] : []),
+      ...[
+        readWindowsEnv(env, "ProgramFiles"),
+        readWindowsEnv(env, "ProgramFiles(x86)"),
+        readWindowsEnv(env, "ProgramW6432"),
+      ].filter((root): root is string => !!root),
+    ];
+    for (const directory of roots.flatMap((root) => [root, path.join(root, "JetBrains")])) {
+      const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
+      for (const entry of entries) {
+        const entryLower = entry.toLowerCase();
+        if (
+          names.some((name) => {
+            const nameLower = name.toLowerCase();
+            return entryLower === nameLower || entryLower.startsWith(`${nameLower} `);
+          })
+        ) {
+          for (const exeName of [`${command}64.exe`, `${command}.exe`]) {
+            const resolved = yield* resolveCommandPath(
+              path.join(directory, entry, "bin", exeName),
+              { env },
+            );
+            if (resolved !== null) {
+              return Option.some({ command: resolved, baseArgs });
+            }
+          }
+        }
+      }
+    }
+
+    if (localAppData) {
+      const toolboxDir = path.join(localAppData, "JetBrains/Toolbox/scripts");
+      const toolboxCandidates = [path.join(toolboxDir, `${command}.cmd`)];
+      const entries = yield* fs.readDirectory(toolboxDir).pipe(Effect.orElseSucceed(() => []));
+      const commandLower = command.toLowerCase();
+      toolboxCandidates.push(
+        ...entries
+          .filter((entry) => {
+            const lower = entry.toLowerCase();
+            return (
+              lower.startsWith(commandLower) &&
+              lower.endsWith(".cmd") &&
+              /^\d+$/.test(lower.slice(commandLower.length, lower.length - ".cmd".length))
+            );
+          })
+          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+          .map((entry) => path.join(toolboxDir, entry)),
+      );
+      for (const candidate of toolboxCandidates) {
+        const resolved = yield* resolveCommandPath(candidate, { env });
+        if (resolved === null) continue;
+        const outcome = yield* resolveWindowsJetBrainsCandidate(resolved, command, env);
+        if (outcome.kind === "exe") {
+          return Option.some({ command: outcome.path, baseArgs });
+        }
+        if (outcome.kind === "shim" && fallbackShim === undefined) {
+          fallbackShim = outcome.path;
+        }
+      }
+    }
+
+    return fallbackShim === undefined
+      ? Option.none()
+      : Option.some({ command: fallbackShim, baseArgs });
+  }
+
   const candidates: string[] = probeCursor ? [...editor.commands] : [];
   let toolbox: { dir: string; suffix: string } | undefined;
 

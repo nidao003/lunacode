@@ -7,8 +7,9 @@ import {
   formatFlowSpecJson,
   isFlowDefinitionFile,
   normalizeFlowFileName,
+  pickRecommendedCrossProviderPair,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ServerProvider } from "@t3tools/contracts";
 import { FolderPlusIcon, WorkflowIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -34,6 +35,11 @@ export function LunaFlowFileBadge({ fileName }: { readonly fileName: string }) {
       可视化流
     </Badge>
   );
+}
+
+function defaultModelSlugForProvider(provider: ServerProvider | undefined): string | undefined {
+  if (!provider) return undefined;
+  return (provider.models.find((m) => m.isDefault) ?? provider.models[0])?.slug;
 }
 
 export function LunaSeedDefaultFlowsButton({
@@ -66,8 +72,8 @@ export function LunaSeedDefaultFlowsButton({
     if (seeding || !canSave) return;
     setSeeding(true);
     const defaultProvider = providers.find((p) => p.enabled && p.models.length > 0);
-    const defaultModel =
-      defaultProvider?.models.find((m) => m.isDefault) ?? defaultProvider?.models[0];
+    const defaultModel = defaultModelSlugForProvider(defaultProvider);
+    const recommended = pickRecommendedCrossProviderPair(providers);
     let firstCreated: string | null = null;
     for (const item of missingTemplates) {
       const spec = createStarterFlowSpec({
@@ -75,7 +81,19 @@ export function LunaSeedDefaultFlowsButton({
         template: item.id,
         ...(projects[0]?.id ? { project: projects[0].id } : {}),
         ...(defaultProvider?.instanceId ? { providerInstanceId: defaultProvider.instanceId } : {}),
-        ...(defaultModel?.slug ? { model: defaultModel.slug } : {}),
+        ...(defaultModel ? { model: defaultModel } : {}),
+        ...(recommended.isCrossProvider
+          ? {
+              ...(recommended.plannerProviderInstanceId
+                ? { plannerProviderInstanceId: recommended.plannerProviderInstanceId }
+                : {}),
+              ...(recommended.plannerModel ? { plannerModel: recommended.plannerModel } : {}),
+              ...(recommended.executorProviderInstanceId
+                ? { executorProviderInstanceId: recommended.executorProviderInstanceId }
+                : {}),
+              ...(recommended.executorModel ? { executorModel: recommended.executorModel } : {}),
+            }
+          : {}),
       });
       const result = await save({
         environmentId,
@@ -118,11 +136,29 @@ export function LunaNewFlowButton({
   const [template, setTemplate] = useState<FlowStarterTemplateId>("bug-repro-fix");
   const [rawName, setRawName] = useState("bug-repro-fix");
   const [nameEdited, setNameEdited] = useState(false);
+  const [crossProviderOverride, setCrossProviderOverride] = useState<boolean | null>(null);
+  const [plannerInstanceOverride, setPlannerInstanceOverride] = useState<string | null>(null);
+  const [executorInstanceOverride, setExecutorInstanceOverride] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const projects = useProjects().filter((p) => p.environmentId === environmentId);
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
+  const enabledProviders = providers.filter((p) => p.enabled && p.models.length > 0);
+  const recommended = pickRecommendedCrossProviderPair(enabledProviders);
+  const crossProviderEnabled =
+    enabledProviders.length >= 2 && (crossProviderOverride ?? recommended.isCrossProvider);
+  const effectivePlannerId =
+    enabledProviders.find((p) => p.instanceId === plannerInstanceOverride)?.instanceId ??
+    recommended.plannerProviderInstanceId ??
+    enabledProviders[0]?.instanceId ??
+    "";
+  const effectiveExecutorId =
+    enabledProviders.find((p) => p.instanceId === executorInstanceOverride)?.instanceId ??
+    recommended.executorProviderInstanceId ??
+    enabledProviders[0]?.instanceId ??
+    "";
+
   const save = useAtomCommand(serverEnvironment.saveWorkflowDefinition, {
     label: "new visual flow",
   });
@@ -132,15 +168,30 @@ export function LunaNewFlowButton({
     setSaving(true);
     setError(null);
     const fileName = normalizeFlowFileName(rawName, "bug-repro-fix");
-    const defaultProvider = providers.find((p) => p.enabled && p.models.length > 0);
-    const defaultModel =
-      defaultProvider?.models.find((m) => m.isDefault) ?? defaultProvider?.models[0];
+    const defaultProvider = enabledProviders[0];
+    const defaultModel = defaultModelSlugForProvider(defaultProvider);
+    const plannerProvider = enabledProviders.find((p) => p.instanceId === effectivePlannerId);
+    const executorProvider = enabledProviders.find((p) => p.instanceId === effectiveExecutorId);
+    const plannerModel = defaultModelSlugForProvider(plannerProvider);
+    const executorModel = defaultModelSlugForProvider(executorProvider);
     const spec = createStarterFlowSpec({
       name: fileName.replace(/\.flow\.json$/i, ""),
       template,
       ...(projects[0]?.id ? { project: projects[0].id } : {}),
       ...(defaultProvider?.instanceId ? { providerInstanceId: defaultProvider.instanceId } : {}),
-      ...(defaultModel?.slug ? { model: defaultModel.slug } : {}),
+      ...(defaultModel ? { model: defaultModel } : {}),
+      ...(crossProviderEnabled
+        ? {
+            ...(plannerProvider?.instanceId
+              ? { plannerProviderInstanceId: plannerProvider.instanceId }
+              : {}),
+            ...(plannerModel ? { plannerModel } : {}),
+            ...(executorProvider?.instanceId
+              ? { executorProviderInstanceId: executorProvider.instanceId }
+              : {}),
+            ...(executorModel ? { executorModel } : {}),
+          }
+        : {}),
     });
     const result = await save({
       environmentId,
@@ -232,6 +283,74 @@ export function LunaNewFlowButton({
                   ))}
                 </div>
               </div>
+
+              {enabledProviders.length >= 2 ? (
+                <div className="space-y-2 rounded-xl border border-border/70 bg-muted/25 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-foreground">
+                      跨 Provider 角色分工（方案/评审 vs 执行/修复）
+                    </span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={crossProviderEnabled}
+                        onChange={(e) => setCrossProviderOverride(e.target.checked)}
+                        className="size-3.5 accent-primary"
+                      />
+                      <span>启用跨模型分工</span>
+                    </label>
+                  </div>
+                  {crossProviderEnabled ? (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <label className="block space-y-1">
+                        <span className="block text-3xs text-muted-foreground">
+                          规划 / 分诊 / 评审 Bot
+                        </span>
+                        <select
+                          value={effectivePlannerId}
+                          onChange={(e) => setPlannerInstanceOverride(e.target.value)}
+                          className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring"
+                        >
+                          {enabledProviders.map((provider) => {
+                            const modelSlug = defaultModelSlugForProvider(provider) ?? "";
+                            return (
+                              <option key={provider.instanceId} value={provider.instanceId}>
+                                {provider.displayName ?? provider.instanceId}
+                                {modelSlug ? ` (${modelSlug})` : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                      <label className="block space-y-1">
+                        <span className="block text-3xs text-muted-foreground">
+                          实现 / 修复 / 文档写 Bot
+                        </span>
+                        <select
+                          value={effectiveExecutorId}
+                          onChange={(e) => setExecutorInstanceOverride(e.target.value)}
+                          className="h-7 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring"
+                        >
+                          {enabledProviders.map((provider) => {
+                            const modelSlug = defaultModelSlugForProvider(provider) ?? "";
+                            return (
+                              <option key={provider.instanceId} value={provider.instanceId}>
+                                {provider.displayName ?? provider.instanceId}
+                                {modelSlug ? ` (${modelSlug})` : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                    </div>
+                  ) : (
+                    <p className="text-3xs text-muted-foreground">
+                      当前所有 Bot 将统一使用默认 Provider，勾选上方即可自动按角色分派不同
+                      Provider。
+                    </p>
+                  )}
+                </div>
+              ) : null}
 
               {error ? <p className="text-xs text-destructive-foreground">{error}</p> : null}
             </div>

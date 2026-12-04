@@ -88,7 +88,7 @@ Useful flags:
 Before handing a built `.dmg` back to the user, confirm `build-signed-dmg.sh` reported:
 
 - [ ] `Info.plist`: `CFBundleIdentifier=com.nidao003.lunacode`, `CFBundleName=LunaCode`, URL schemes contain `lunacode`
-- [ ] Update isolation: `Contents/Resources/app-update.yml` is absent
+- [ ] Update isolation: `Contents/Resources/app-update.yml` is absent (when `LUNACODE_DESKTOP_UPDATE_REPOSITORY=off`) or points strictly to `nidao003/lunacode` (never `pingdotgg/t3code`)
 - [ ] `codesign -dv --verbose=4`: non-adhoc `Authority=Apple Development: ...` (unless `--unsigned` was explicitly requested) and `TeamIdentifier` present
 - [ ] `codesign --verify --deep --strict`: passed
 - [ ] Report exact `.dmg` file path, size, signing authority, and remind the user to manually drag `LunaCode.app` into `/Applications/`
