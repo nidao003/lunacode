@@ -29,8 +29,10 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ProviderTurnControlService from "./ProviderTurnControlService.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 
 const driver = ProviderDriverKind.make("codex");
 const providerInstanceId = ProviderInstanceId.make("codex");
@@ -128,6 +130,7 @@ function makeProjection(input: {
 
 function layerProjectionStore(
   getProviderControlContext: ProjectionStore.ProjectionStoreV2["Service"]["getProviderControlContext"],
+  overrides?: Partial<ProjectionStore.ProjectionStoreV2["Service"]>,
 ) {
   return Layer.succeed(
     ProjectionStore.ProjectionStoreV2,
@@ -199,6 +202,7 @@ function layerProjectionStore(
       getThreadSnapshot: () => Effect.die("unused getThreadSnapshot"),
       getThreadSnapshotWindow: () => Effect.die("unused getThreadSnapshotWindow"),
       getPullRequestSnapshot: () => Effect.die("unused getPullRequestSnapshot"),
+      ...overrides,
     }),
   );
 }
@@ -331,6 +335,7 @@ it.effect(
             layerSessionManager,
             Layer.mock(EventSink.EventSinkV2)({}),
             McpAppModelContext.layerEmpty,
+            Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
           ),
         ),
       );
@@ -431,6 +436,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
           ),
           layerSessions(sessionId, runtime),
           Layer.mock(EventSink.EventSinkV2)({}),
+          Layer.mock(RuntimePolicy.RuntimePolicyV2)({}),
           Layer.mock(McpAppModelContext.McpAppModelContext)({
             forThread: () =>
               Effect.succeed([
@@ -471,4 +477,111 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
       },
     ]);
   }),
+);
+
+it.effect(
+  "applyRuntimePolicy and steer resolve the thread's live policy through RuntimePolicyV2",
+  () =>
+    Effect.gen(function* () {
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread:runtime-policy-control");
+      const sessionId = ProviderSessionId.make("provider-session:runtime-policy-control");
+      const providerTurnId = ProviderTurnId.make("provider-turn:runtime-policy-control");
+      const attemptId = RunAttemptId.make("run-attempt:runtime-policy-control");
+      const providerThread = {
+        id: ProviderThreadId.make("provider-thread:runtime-policy-control"),
+        driver,
+        providerInstanceId,
+        providerSessionId: sessionId,
+      } as OrchestrationV2ProviderThread;
+      const projection = makeProjection({
+        now,
+        threadId,
+        providerThread,
+        providerTurnId,
+        attemptId,
+      });
+      const resolvedPolicy = ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        cwd: "/workspace",
+      });
+      const appliedPolicies: Array<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = [];
+      const steered: Array<ProviderAdapter.ProviderAdapterV2SteerInput> = [];
+      const runtime = {
+        instanceId: providerInstanceId,
+        driver,
+        providerSessionId: sessionId,
+        applyRuntimePolicy: ({
+          runtimePolicy,
+        }: {
+          readonly providerThread: OrchestrationV2ProviderThread;
+          readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+        }) => Effect.sync(() => void appliedPolicies.push(runtimePolicy)),
+        steerTurn: (input: ProviderAdapter.ProviderAdapterV2SteerInput) =>
+          Effect.sync(() => void steered.push(input)),
+      } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
+      const layerControl = ProviderTurnControlService.layer.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            layerProjectionStore(
+              () =>
+                Effect.succeed({
+                  providerThread,
+                  providerTurn: projection.providerTurns[0],
+                  attempt: projection.attempts[0],
+                  message: {
+                    id: MessageId.make("message:steer-runtime-policy"),
+                    text: "Proceed",
+                    attachments: [],
+                    createdBy: "user",
+                    creationSource: "web",
+                  } as unknown as NonNullable<
+                    ProjectionStore.ProjectionProviderControlContext["message"]
+                  >,
+                  run: {
+                    id: RunId.make("run:runtime-policy-control"),
+                    status: "running",
+                    activeAttemptId: attemptId,
+                  } as OrchestrationV2Run,
+                }),
+              {
+                getThread: () => Effect.succeed(projection.thread),
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    thread: projection.thread,
+                    providerThreads: [providerThread],
+                  } as never),
+              },
+            ),
+            layerSessions(sessionId, runtime),
+            Layer.mock(EventSink.EventSinkV2)({}),
+            McpAppModelContext.layerEmpty,
+            Layer.mock(RuntimePolicy.RuntimePolicyV2)({
+              resolve: () => Effect.succeed(resolvedPolicy),
+            }),
+          ),
+        ),
+      );
+
+      yield* Effect.gen(function* () {
+        const control = yield* ProviderTurnControlService.ProviderTurnControlServiceV2;
+        yield* control.applyRuntimePolicy({
+          threadId,
+          providerSessionId: sessionId,
+          providerThreadId: providerThread.id,
+        });
+        yield* control.steer({
+          threadId,
+          providerSessionId: sessionId,
+          providerThreadId: providerThread.id,
+          providerTurnId,
+          messageId: MessageId.make("message:steer-runtime-policy"),
+        });
+      }).pipe(Effect.provide(layerControl));
+
+      assert.deepEqual(appliedPolicies, [resolvedPolicy]);
+      assert.equal(steered.length, 1);
+      assert.deepEqual(steered[0]?.runtimePolicy, resolvedPolicy);
+    }),
 );

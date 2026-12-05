@@ -260,3 +260,23 @@ export function canDetachThreadProviderSession(projection: Projection): boolean 
   const session = resolveThreadProviderSession(projection);
   return session !== null && session.status !== "stopped" && session.status !== "error";
 }
+
+export function threadCanApplyRuntimeModeImmediately(input: {
+  readonly threadStatus?: string | null | undefined;
+  readonly projection?: Pick<Projection, "runs" | "providerSessions"> | null | undefined;
+}): boolean {
+  const { projection, threadStatus } = input;
+  if (projection == null) {
+    return threadStatus !== "starting" && threadStatus !== "running";
+  }
+  const hasRunningTurn = projection.runs.some(
+    (run) => run.status === "starting" || run.status === "running",
+  );
+  if (!hasRunningTurn) return true;
+  return !projection.providerSessions.some(
+    (session) =>
+      session.status !== "stopped" &&
+      session.status !== "error" &&
+      !session.capabilities.sessions.supportsRuntimeModeSwitchInSession,
+  );
+}

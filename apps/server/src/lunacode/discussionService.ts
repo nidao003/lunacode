@@ -31,6 +31,7 @@ import {
 import { subagentResultForRun } from "@t3tools/provider-core/server/subagentProjection";
 import {
   buildConclusionPrompt,
+  buildMemberAliasMap,
   buildResearchInvestigatePrompt,
   buildResearchPlanPrompt,
   buildReviewInspectPrompt,
@@ -42,6 +43,7 @@ import {
   parseMentions,
   parseResearchAssignments,
   resolveDiscussionFormat,
+  resolveHostMember,
   resolveNextStep,
 } from "@t3tools/shared/lunaDiscussion";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -153,9 +155,11 @@ function buildMemberRecords(
 ): Array<LunaDiscussionMember> {
   return inputs.map((item, idx) => {
     const id = sanitizeMemberId(item.id, idx, used);
+    const stance = item.stance?.trim();
     return {
       id,
       label: item.label,
+      ...(stance ? { stance } : {}),
       ...(item.agentPresetId !== undefined ? { agentPresetId: item.agentPresetId } : {}),
       ...(item.providerInstanceId !== undefined
         ? { providerInstanceId: item.providerInstanceId }
@@ -165,6 +169,24 @@ function buildMemberRecords(
       status: "idle" as const,
     };
   });
+}
+
+function withCleanMemberStatus(
+  member: LunaDiscussionMember,
+  status: "idle" | "speaking",
+): LunaDiscussionMember {
+  return {
+    id: member.id,
+    label: member.label,
+    ...(member.stance !== undefined ? { stance: member.stance } : {}),
+    ...(member.agentPresetId !== undefined ? { agentPresetId: member.agentPresetId } : {}),
+    ...(member.providerInstanceId !== undefined
+      ? { providerInstanceId: member.providerInstanceId }
+      : {}),
+    ...(member.model !== undefined ? { model: member.model } : {}),
+    threadId: member.threadId,
+    status,
+  };
 }
 
 function defaultTitleFromTopic(topic: string): string {
@@ -651,19 +673,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     yield* mutateDiscussion(input.discussionId, (current, nowIso) => ({
       ...current,
       members: current.members.map((m) =>
-        input.targets.some((t) => t.memberId === m.id)
-          ? {
-              id: m.id,
-              label: m.label,
-              ...(m.agentPresetId !== undefined ? { agentPresetId: m.agentPresetId } : {}),
-              ...(m.providerInstanceId !== undefined
-                ? { providerInstanceId: m.providerInstanceId }
-                : {}),
-              ...(m.model !== undefined ? { model: m.model } : {}),
-              threadId: m.threadId,
-              status: "speaking" as const,
-            }
-          : m,
+        input.targets.some((t) => t.memberId === m.id) ? withCleanMemberStatus(m, "speaking") : m,
       ),
       updatedAt: nowIso,
     })).pipe(Effect.ignore);
@@ -743,33 +753,19 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     if (currentEpoch(discussionId) !== epoch) return;
     const cur = yield* loadById(discussionId).pipe(Effect.option);
     if (Option.isNone(cur)) return;
-    const lead = cur.value.members[0];
+    const lead = resolveHostMember(cur.value);
     if (!lead) return;
 
     yield* mutateDiscussion(discussionId, (d, nowIso) => ({
       ...d,
       status: "active",
       phase: concludingPhaseForFormat(d.format),
-      members: d.members.map((m) =>
-        m.id === lead.id
-          ? {
-              id: m.id,
-              label: m.label,
-              ...(m.agentPresetId !== undefined ? { agentPresetId: m.agentPresetId } : {}),
-              ...(m.providerInstanceId !== undefined
-                ? { providerInstanceId: m.providerInstanceId }
-                : {}),
-              ...(m.model !== undefined ? { model: m.model } : {}),
-              threadId: m.threadId,
-              status: "speaking" as const,
-            }
-          : m,
-      ),
+      members: d.members.map((m) => (m.id === lead.id ? withCleanMemberStatus(m, "speaking") : m)),
       updatedAt: nowIso,
     })).pipe(Effect.ignore);
 
     const latest = yield* loadById(discussionId);
-    const leadLatest = latest.members[0];
+    const leadLatest = resolveHostMember(latest);
     if (!leadLatest) return;
 
     const prompt = buildConclusionPrompt({
@@ -862,9 +858,9 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       }
 
       if (disc.format === "research" && disc.phase === "research_planning") {
-        const lead = disc.members[0];
+        const lead = resolveHostMember(disc);
         if (!lead) return;
-        const investigators = disc.members.slice(1);
+        const investigators = disc.members.filter((m) => m.id !== lead.id);
         yield* runParallelMemberBatch({
           discussionId,
           epoch,
@@ -882,12 +878,17 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           ],
         });
       } else if (disc.format === "research" && disc.phase === "research_investigating") {
-        const investigators = disc.members.slice(1);
+        const lead = resolveHostMember(disc);
+        const investigators = lead ? disc.members.filter((m) => m.id !== lead.id) : disc.members;
         const planTurn = [...disc.turns]
           .reverse()
           .find((t) => t.phase === "research_planning" && t.role === "member");
         const planText = planTurn?.content ?? "";
-        const assignments = parseResearchAssignments(planText, investigators, disc.topic);
+        const aliasMap =
+          disc.requirements.anonymousPeerReview === true
+            ? buildMemberAliasMap(disc.members)
+            : undefined;
+        const assignments = parseResearchAssignments(planText, investigators, disc.topic, aliasMap);
         yield* runParallelMemberBatch({
           discussionId,
           epoch,
@@ -1018,6 +1019,10 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     const format = resolveDiscussionFormat(input.format, input.topic);
     const phase = initialPhaseForFormat(format);
     const members = buildMemberRecords(id, input.members);
+    const resolvedHostMemberId =
+      input.hostMemberId && members.some((m) => m.id === input.hostMemberId)
+        ? input.hostMemberId
+        : members[0]?.id;
     const discussion: LunaDiscussion = {
       id,
       title: input.title ?? defaultTitleFromTopic(input.topic),
@@ -1028,6 +1033,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       round: 1,
       maxRounds: input.maxRounds ?? 3,
       ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+      ...(resolvedHostMemberId !== undefined ? { hostMemberId: resolvedHostMemberId } : {}),
       requirements: input.requirements ?? DEFAULT_DISCUSSION_REQUIREMENTS,
       members,
       turns: [],
@@ -1208,18 +1214,9 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
         round: nextRound,
         maxRounds: nextRound + 2,
         ...(d.projectId !== undefined ? { projectId: d.projectId } : {}),
+        ...(d.hostMemberId !== undefined ? { hostMemberId: d.hostMemberId } : {}),
         requirements: input.requirements ?? d.requirements,
-        members: d.members.map((m) => ({
-          id: m.id,
-          label: m.label,
-          ...(m.agentPresetId !== undefined ? { agentPresetId: m.agentPresetId } : {}),
-          ...(m.providerInstanceId !== undefined
-            ? { providerInstanceId: m.providerInstanceId }
-            : {}),
-          ...(m.model !== undefined ? { model: m.model } : {}),
-          threadId: m.threadId,
-          status: "idle" as const,
-        })),
+        members: d.members.map((m) => withCleanMemberStatus(m, "idle")),
         turns: [...d.turns, dividerTurn],
         createdAt: d.createdAt,
         updatedAt: nowIso,
@@ -1284,11 +1281,17 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       threadId: target.threadId,
       reason: "成员已从群聊移除",
     });
-    const updated = yield* mutateDiscussion(id, (d, nowIso) => ({
-      ...d,
-      members: d.members.filter((m) => m.id !== input.memberId),
-      updatedAt: nowIso,
-    }));
+    const updated = yield* mutateDiscussion(id, (d, nowIso) => {
+      const remainingMembers = d.members.filter((m) => m.id !== input.memberId);
+      const nextHostMemberId =
+        d.hostMemberId === input.memberId ? remainingMembers[0]?.id : d.hostMemberId;
+      return {
+        ...d,
+        ...(nextHostMemberId !== undefined ? { hostMemberId: nextHostMemberId } : {}),
+        members: remainingMembers,
+        updatedAt: nowIso,
+      };
+    });
     return { discussion: updated };
   });
 

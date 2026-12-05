@@ -1706,6 +1706,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, one {{count} länkad merge request, totalt {state, select, pending {status väntande} draft {utkast} open {öppen} merged {mergad} other {stängd}}} other {{count} länkade merge requests, totalt {state, select, pending {status väntande} draft {utkast} open {öppna} merged {mergade} other {stängda}}}}} cr {{count, plural, one {{count} länkad ändringsbegäran, totalt {state, select, pending {status väntande} draft {utkast} open {öppen} merged {mergad} other {stängd}}} other {{count} länkade ändringsbegäranden, totalt {state, select, pending {status väntande} draft {utkast} open {öppna} merged {mergade} other {stängda}}}}} other {{count, plural, one {{count} länkad pull request, totalt {state, select, pending {status väntande} draft {utkast} open {öppen} merged {mergad} other {stängd}}} other {{count} länkade pull requests, totalt {state, select, pending {status väntande} draft {utkast} open {öppna} merged {mergade} other {stängda}}}}}}",
   "6435447ce7656f13": "Visa {label}",
   "76b5803935a3adcd": "Öppna {label}",
+  "b62b5c8ef10071e1": "Could not apply permission mode",
+  "f597860c2939672e": "This permission mode was not saved. {detail}",
   "2c550c1d3c7bb8ba": "Ta bort bilagor från utkastet innan du återställer meddelandet. Meddelanden kan innehålla högst {max} bilagor.",
   "6112d1a87300d1d0": "Det ej skickade meddelandet kunde inte återställas.",
   "bf83acfba3fad1f7": "Meddelandet kunde inte skickas.",

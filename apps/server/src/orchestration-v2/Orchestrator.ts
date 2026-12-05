@@ -4981,6 +4981,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Thread ${command.threadId} has an active turn. Stop the current turn to switch worktrees.`,
         });
       }
+      if (
+        command.type === "thread.runtime-mode.set" &&
+        (yield* loadProjectionForCommand(command, ["runs"], { turnItemTypes: [] })).runs.some(
+          (run) => run.status === "starting" || run.status === "running",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: `Thread ${command.threadId} has an active turn. Stop the current turn to change permission mode.`,
+        });
+      }
       // The provider context holds only the active and target provider threads; a session kept
       // busy by an earlier queued hand-off owns neither, so probe every thread of this one.
       const { providerThreads } = yield* projectionStore
@@ -5815,6 +5827,45 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 providerSessionId,
                 providerThreadId: providerThread.id,
                 modelSelection: command.modelSelection,
+              },
+            } satisfies PendingOrchestrationEffectV2,
+          ]);
+        }
+      }
+    }
+
+    if (command.type === "thread.runtime-mode.set" && liveSessions.length === 0) {
+      const { providerThread: runningProviderThread } = yield* projectionStore
+        .getRunningTurnContext(command.threadId)
+        .pipe(mapDispatchError(command));
+      const activeProviderThread =
+        runningProviderThread ??
+        providerContext?.providerThreads.find(
+          (candidate) => candidate.id === thread.activeProviderThreadId,
+        );
+      const providerSessionId = activeProviderThread?.providerSessionId;
+      if (activeProviderThread !== undefined && providerSessionId) {
+        const session = yield* providerSessions.get(providerSessionId).pipe(
+          Effect.mapError(
+            (cause) =>
+              new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
+          ),
+        );
+        if (Option.isSome(session) && session.value.applyRuntimePolicy !== undefined) {
+          yield* Ref.update(effects, (existing) => [
+            ...existing,
+            {
+              id: `effect:${command.commandId}:provider-session.apply-runtime-policy`,
+              commandId: command.commandId,
+              threadId: command.threadId,
+              request: {
+                type: "provider-session.apply-runtime-policy",
+                providerSessionId,
+                providerThreadId: activeProviderThread.id,
               },
             } satisfies PendingOrchestrationEffectV2,
           ]);

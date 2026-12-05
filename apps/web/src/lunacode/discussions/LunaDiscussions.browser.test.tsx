@@ -77,14 +77,29 @@ vi.mock(import("~/state/server"), async (original) => {
   const providersAtom = Atom.make([
     {
       instanceId: ProviderInstanceId.make("claude"),
-      driverKind: ProviderDriverKind.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
       displayName: "Claude",
       enabled: true,
       installed: true,
-      status: "ready",
-      auth: { status: "authenticated" },
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
       checkedAt: "2026-12-04T00:00:00.000Z",
       models: [{ slug: "claude-sonnet-4-5", name: "Sonnet", isCustom: false, isDefault: true }],
+      slashCommands: [],
+      skills: [],
+    },
+    {
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-12-04T00:00:00.000Z",
+      models: [{ slug: "gpt-5.3-codex", name: "GPT-5.3-Codex", isCustom: false, isDefault: true }],
       slashCommands: [],
       skills: [],
     },
@@ -145,21 +160,107 @@ import { LunaDiscussionViewPage } from "./LunaDiscussionViewPage";
 import { useLunaDiscussionDraftStore } from "./lunaDiscussionDraftStore";
 
 describe("LunaDiscussions UI", () => {
-  it("shows live rule-based auto format recommendation, debate stances, and creates a discussion", async () => {
+  it("renders Antumi-style inline roster, collapsed settings, and creates a discussion with host, stance, anonymousPeerReview, and project", async () => {
+    useLunaDiscussionDraftStore.getState().setProjectId("");
     useLunaDiscussionDraftStore.getState().resetDraft();
     testState.commands = [];
     testState.navigations = [];
 
     await using screen = await render(<LunaDiscussionDraftPage />);
 
+    // Top switch present and settings collapsed by default
     const modeSwitch = screen.container.querySelector('[data-luna-draft-mode-switch="true"]');
     expect(modeSwitch).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-luna-discussion-requirements-input="true"]'),
+    ).toBeNull();
 
+    // Two distinct providers auto-seeded with member-1 as host
+    const member1Name = screen.container.querySelector(
+      'input[aria-label="成员 1 名称"]',
+    ) as HTMLInputElement | null;
+    const member2Name = screen.container.querySelector(
+      'input[aria-label="成员 2 名称"]',
+    ) as HTMLInputElement | null;
+    expect(member1Name?.value).toBe("Claude");
+    expect(member2Name?.value).toBe("Codex");
+
+    const host1Radio = screen.container.querySelector('[data-luna-discussion-host="member-1"]');
+    const host2Radio = screen.container.querySelector(
+      '[data-luna-discussion-host="member-2"]',
+    ) as HTMLButtonElement | null;
+    expect(host1Radio?.getAttribute("aria-checked")).toBe("true");
+    expect(host2Radio?.getAttribute("aria-checked")).toBe("false");
+
+    // Inline stance input is directly visible without enabling any debate preset
+    const stanceInput1 = screen.container.querySelector(
+      '[data-luna-discussion-stance="member-1"]',
+    ) as HTMLInputElement | null;
+    expect(stanceInput1).not.toBeNull();
+    await userEvent.fill(stanceInput1!, "正方：支持两层拆分");
+
+    // Switch host radio to Member B
+    await act(() => {
+      host2Radio!.click();
+    });
+    expect(host2Radio?.getAttribute("aria-checked")).toBe("true");
+
+    // Expand collapsible discussion settings, select a preset, and toggle anonymous peer review
+    const settingsToggle = screen.container.querySelector(
+      '[data-luna-discussion-settings-toggle="true"]',
+    ) as HTMLButtonElement | null;
+    expect(settingsToggle).not.toBeNull();
+    await act(() => {
+      settingsToggle!.click();
+    });
+
+    const reqTextarea = screen.container.querySelector(
+      '[data-luna-discussion-requirements-input="true"]',
+    ) as HTMLTextAreaElement | null;
+    expect(reqTextarea).not.toBeNull();
+    expect(reqTextarea?.value).toContain("600 字以内");
+
+    const presetTrigger = screen.container.querySelector(
+      '[data-luna-discussion-preset-select="true"]',
+    ) as HTMLElement | null;
+    expect(presetTrigger).not.toBeNull();
+    await userEvent.click(presetTrigger!);
+    const critiqueItem = await vi.waitFor(() => {
+      const candidates = Array.from(document.querySelectorAll('[role="option"]'));
+      const match = candidates.find((el) => el.textContent?.includes("严谨挑刺"));
+      if (!match) throw new Error("preset option not mounted yet");
+      return match as HTMLElement;
+    });
+    await userEvent.click(critiqueItem);
+    expect(reqTextarea?.value).toContain("优先排查边界条件");
+
+    const anonCheckbox = screen.container.querySelector(
+      '[data-luna-discussion-anonymous="true"]',
+    ) as HTMLElement | null;
+    expect(anonCheckbox).not.toBeNull();
+    await userEvent.click(anonCheckbox!);
+
+    // Pick a project from "+ 添加项目" popover
+    const projectTrigger = screen.container.querySelector(
+      '[data-luna-discussion-project-trigger="true"]',
+    ) as HTMLButtonElement | null;
+    expect(projectTrigger).not.toBeNull();
+    await userEvent.click(projectTrigger!);
+    const projectOption = await vi.waitFor(() => {
+      const el = document.querySelector(
+        '[data-luna-discussion-project-option="proj-1"]',
+      ) as HTMLElement | null;
+      if (!el) throw new Error("project popover not open yet");
+      return el;
+    });
+    await userEvent.click(projectOption);
+    expect(projectTrigger?.textContent).toContain("LunaWeb");
+
+    // Fill topic in bottom composer -> triggers auto recommendation badge + enables submit
     const topicInput = screen.container.querySelector(
       '[data-luna-discussion-topic="true"]',
     ) as HTMLTextAreaElement | null;
     expect(topicInput).not.toBeNull();
-
     await userEvent.fill(topicInput!, "请帮我对本次 PR diff 做一次安全代码审查");
 
     const recommendedBadge = screen.container.querySelector(
@@ -168,21 +269,6 @@ describe("LunaDiscussions UI", () => {
     expect(recommendedBadge?.getAttribute("data-luna-discussion-recommended-format")).toBe(
       "review",
     );
-
-    // Toggle debate preset and check per-member debate stance inputs appear
-    const debateChip = screen.container.querySelector(
-      '[data-luna-discussion-preset="debate"]',
-    ) as HTMLButtonElement | null;
-    expect(debateChip).not.toBeNull();
-    await act(() => {
-      debateChip!.click();
-    });
-
-    const stanceInput = screen.container.querySelector(
-      '[data-luna-discussion-stance="member-1"]',
-    ) as HTMLInputElement | null;
-    expect(stanceInput).not.toBeNull();
-    await userEvent.fill(stanceInput!, "正方：严格阻塞合入");
 
     const submitBtn = screen.container.querySelector(
       '[data-luna-create-discussion="true"]',
@@ -198,17 +284,34 @@ describe("LunaDiscussions UI", () => {
         payload: expect.objectContaining({
           input: expect.objectContaining({
             format: "auto",
+            hostMemberId: "member-2",
+            projectId: "proj-1",
             requirements: expect.objectContaining({
-              presets: expect.arrayContaining(["debate"]),
-              debateStances: expect.objectContaining({ "member-1": "正方：严格阻塞合入" }),
+              presets: ["critique"],
+              anonymousPeerReview: true,
             }),
+            members: expect.arrayContaining([
+              expect.objectContaining({
+                id: "member-1",
+                label: "Claude",
+                stance: "正方：支持两层拆分",
+                providerInstanceId: "claude",
+                model: "claude-sonnet-4-5",
+              }),
+              expect.objectContaining({
+                id: "member-2",
+                label: "Codex",
+                providerInstanceId: "codex",
+                model: "gpt-5.3-codex",
+              }),
+            ]),
           }),
         }),
       }),
     );
   });
 
-  it("renders live discussion with side-by-side toggle, @mention reply, and converts conclusion to task", async () => {
+  it("renders live discussion with host badge, side-by-side toggle, @mention reply, and converts conclusion to task", async () => {
     const sampleDiscussion: LunaDiscussion = {
       id: LunaDiscussionId.make("disc-1"),
       title: "缓存锁设计讨论",
@@ -219,11 +322,13 @@ describe("LunaDiscussions UI", () => {
       round: 2,
       maxRounds: 2,
       projectId: ProjectId.make("proj-1"),
+      hostMemberId: "m2",
       requirements: { presets: ["consensus"] },
       members: [
         {
           id: "m1",
           label: "架构师",
+          stance: "关注正确性",
           threadId: ThreadId.make("luna-disc:disc-1:m1"),
           status: "done",
         },
@@ -267,6 +372,11 @@ describe("LunaDiscussions UI", () => {
     testState.navigations = [];
 
     await using screen = await render(<LunaDiscussionViewPage />);
+
+    const hostChips = screen.container.querySelectorAll('[data-luna-disc-member-host="true"]');
+    expect(hostChips).toHaveLength(1);
+    expect(hostChips[0]?.textContent).toContain("性能专家");
+    expect(hostChips[0]?.textContent).toContain("主持");
 
     expect(
       screen.container

@@ -6,6 +6,7 @@ import {
   deriveThreadQueueWorkflowState,
   getUserQueuedThreadRuns,
   resolveLatestMergeBackRun,
+  threadCanApplyRuntimeModeImmediately,
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "./threadWorkflows.ts";
@@ -456,4 +457,51 @@ describe("thread workflows", () => {
       expect(resolveLatestMergeBackRun(projection)).toBeNull();
     },
   );
+
+  it("allows immediate runtime mode updates only when idle or the live session switches in-session", () => {
+    expect(threadCanApplyRuntimeModeImmediately({ threadStatus: "idle" })).toBe(true);
+    expect(threadCanApplyRuntimeModeImmediately({ threadStatus: "running" })).toBe(false);
+    expect(
+      threadCanApplyRuntimeModeImmediately({
+        threadStatus: "running",
+        projection: {
+          runs: [{ status: "completed" }] as never,
+          providerSessions: [
+            {
+              status: "ready",
+              capabilities: { sessions: { supportsRuntimeModeSwitchInSession: false } },
+            },
+          ] as never,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      threadCanApplyRuntimeModeImmediately({
+        threadStatus: "running",
+        projection: {
+          runs: [{ status: "running" }] as never,
+          providerSessions: [
+            {
+              status: "running",
+              capabilities: { sessions: { supportsRuntimeModeSwitchInSession: false } },
+            },
+          ] as never,
+        },
+      }),
+    ).toBe(false);
+    expect(
+      threadCanApplyRuntimeModeImmediately({
+        threadStatus: "running",
+        projection: {
+          runs: [{ status: "running" }] as never,
+          providerSessions: [
+            {
+              status: "running",
+              capabilities: { sessions: { supportsRuntimeModeSwitchInSession: true } },
+            },
+          ] as never,
+        },
+      }),
+    ).toBe(true);
+  });
 });

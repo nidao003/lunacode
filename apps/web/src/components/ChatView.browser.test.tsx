@@ -1327,3 +1327,37 @@ it("a new thread on a branch with changes opens them from thread details", async
   // The panel reads the draft's checkout; without one it asks for a thread instead.
   await expect.element(page.getByText("Loading changes...")).toBeVisible();
 });
+
+it("keeps the footer permissions button visible on started threads and saves changes immediately", async () => {
+  await page.viewport(1280, 800);
+  const thread = threadWithHistory("thread-live-permissions", 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const permissionsButton = page.getByRole("button", { name: /^Permissions: / });
+  await expect.element(permissionsButton).toBeVisible();
+  await userEvent.click(permissionsButton);
+  await userEvent.click(page.getByRole("menuitemradio", { name: "Supervised" }));
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.runtime-mode.set",
+        threadId: thread.id,
+        runtimeMode: "approval-required",
+      }),
+    ),
+  );
+});

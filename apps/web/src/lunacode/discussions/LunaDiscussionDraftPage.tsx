@@ -4,41 +4,114 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  isProviderAvailable,
   TrimmedNonEmptyString,
+  type LunaDiscussionCreateFormat,
   type LunaDiscussionRequirementPreset,
+  type LunaDiscussionRequirements,
   type ProjectId,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import {
-  LUNA_DISCUSSION_FORMATS,
-  LUNA_DISCUSSION_REQUIREMENT_PRESETS,
-  recommendDiscussionFormat,
+  estimateDiscussionTurns,
+  LUNA_DISCUSSION_PRESET_TEMPLATES,
 } from "@t3tools/shared/lunaDiscussion";
 import { useNavigate } from "@tanstack/react-router";
-import { PlusIcon, ShieldCheckIcon, Trash2Icon, UsersIcon } from "lucide-react";
+import {
+  BotIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CornerDownLeftIcon,
+  FolderIcon,
+  PlusIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from "lucide-react";
 import { useState } from "react";
 
+import { WorkspacePageHeader } from "../../components/WorkspacePageHeader";
+import { ProviderInstanceIcon } from "../../components/chat/ProviderInstanceIcon";
+import { useNavigateToMainApp } from "../../components/sidebar/mainAppLocation";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
+import { Input } from "../../components/ui/input";
+import { Popover, PopoverPopup, PopoverTrigger } from "../../components/ui/popover";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../../components/ui/select";
+import { SidebarInset } from "../../components/ui/sidebar";
+import { Textarea } from "../../components/ui/textarea";
 import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useLunaDiscussionDraftStore } from "./lunaDiscussionDraftStore";
+import { buildDelegationProviderCandidates } from "../lunaDelegationDialog.logic";
+import {
+  activeRequirementPresetKey,
+  buildDefaultDraftMembers,
+  buildNextAddedMember,
+  DISCUSSION_PRESET_DISPLAY_LABELS,
+  disambiguateMemberLabel,
+  summarizeDiscussionSettings,
+} from "./lunaDiscussionDraft.logic";
+import {
+  type LunaDiscussionDraftMember,
+  useLunaDiscussionDraftStore,
+} from "./lunaDiscussionDraftStore";
 import { LunaDraftModeSwitch } from "./LunaDraftModeSwitch";
 
-const FORMAT_LABELS: Record<string, string> = {
+const FORMAT_LABELS: Record<LunaDiscussionCreateFormat, string> = {
+  auto: "自动",
   roundtable: "圆桌讨论",
   review: "代码审查",
   research: "并行调研",
 };
 
+const FORMAT_RECOMMENDED_LABELS: Record<string, string> = {
+  roundtable: "圆桌讨论",
+  review: "代码审查",
+  research: "并行调研",
+};
+
+const FORMAT_OPTIONS: ReadonlyArray<{
+  readonly id: LunaDiscussionCreateFormat;
+  readonly title: string;
+  readonly hint: string;
+}> = [
+  { id: "auto", title: "自动", hint: "根据议题关键词智能匹配流程" },
+  { id: "roundtable", title: "圆桌讨论", hint: "独立作答 → 互相回应 → 主持人总结" },
+  { id: "review", title: "代码审查", hint: "独立巡检 → 交叉复核 → 主持人裁决" },
+  { id: "research", title: "并行调研", hint: "主持人拆解 → 并行调研 → 主持人汇总" },
+];
+
+const PRESET_ORDER: ReadonlyArray<LunaDiscussionRequirementPreset> = [
+  "concise",
+  "consensus",
+  "critique",
+  "debate",
+  "brainstorm",
+];
+
+const DEFAULT_INSTANCE_SENTINEL = "__default__";
+const NO_PRESET_SENTINEL = "__none__";
+const DEFAULT_MODEL_SENTINEL = "__default_model__";
+
 export function LunaDiscussionDraftPage() {
   const navigate = useNavigate();
+  const navigateToMainApp = useNavigateToMainApp();
   const environmentId = usePrimaryEnvironmentId();
+  const [renderNowMs] = useState(() => Date.now());
 
   const agentsQuery = useEnvironmentQuery(
     environmentId ? serverEnvironment.lunaAgents({ environmentId, input: {} }) : null,
@@ -64,80 +137,106 @@ export function LunaDiscussionDraftPage() {
   });
 
   const topic = useLunaDiscussionDraftStore((s) => s.topic);
-  const title = useLunaDiscussionDraftStore((s) => s.title);
   const projectId = useLunaDiscussionDraftStore((s) => s.projectId);
   const format = useLunaDiscussionDraftStore((s) => s.format);
   const maxRounds = useLunaDiscussionDraftStore((s) => s.maxRounds);
+  const hostMemberId = useLunaDiscussionDraftStore((s) => s.hostMemberId);
   const requirements = useLunaDiscussionDraftStore((s) => s.requirements);
-  const members = useLunaDiscussionDraftStore((s) => s.members);
+  const storedMembers = useLunaDiscussionDraftStore((s) => s.members);
   const setTopic = useLunaDiscussionDraftStore((s) => s.setTopic);
-  const setTitle = useLunaDiscussionDraftStore((s) => s.setTitle);
   const setProjectId = useLunaDiscussionDraftStore((s) => s.setProjectId);
   const setFormat = useLunaDiscussionDraftStore((s) => s.setFormat);
   const setMaxRounds = useLunaDiscussionDraftStore((s) => s.setMaxRounds);
+  const setHostMemberId = useLunaDiscussionDraftStore((s) => s.setHostMemberId);
   const setRequirements = useLunaDiscussionDraftStore((s) => s.setRequirements);
   const setMembers = useLunaDiscussionDraftStore((s) => s.setMembers);
   const resetDraft = useLunaDiscussionDraftStore((s) => s.resetDraft);
 
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const agents = agentsQuery.data?.agents ?? [];
-  const enabledProviders = providers.filter((p) => p.enabled && p.installed);
-  const recommended = recommendDiscussionFormat(topic);
-  const debateEnabled = requirements.presets.includes("debate");
+  const hasAgentPresets = agents.length > 0;
+  const candidates = buildDelegationProviderCandidates(providers, renderNowMs, null);
+  const candidateById = new Map(candidates.map((c) => [c.provider.instanceId, c]));
+  const selectableProviders: ReadonlyArray<ServerProvider> =
+    candidates.length > 0
+      ? candidates.map((c) => c.provider)
+      : providers.filter((p) => p.enabled && p.installed && isProviderAvailable(p));
 
-  const togglePreset = (preset: LunaDiscussionRequirementPreset) => {
-    const exists = requirements.presets.includes(preset);
-    const nextPresets = exists
-      ? requirements.presets.filter((p) => p !== preset)
-      : [...requirements.presets, preset];
-    setRequirements({ ...requirements, presets: nextPresets });
-  };
+  const effectiveMembers = storedMembers ?? buildDefaultDraftMembers(candidates);
+  const effectiveHostMemberId = effectiveMembers.some((m) => m.id === hostMemberId)
+    ? hostMemberId
+    : (effectiveMembers[0]?.id ?? "");
+
+  const selectedProject = projects.find((p) => p.id === projectId) ?? null;
+  const estimate = estimateDiscussionTurns({
+    format,
+    topic,
+    memberCount: effectiveMembers.length,
+    maxRounds,
+  });
+  const settingsSummary = summarizeDiscussionSettings(maxRounds, requirements);
+  const presetKey = activeRequirementPresetKey(requirements);
+  const presetDisplayLabel =
+    presetKey === "none"
+      ? "不加额外要求"
+      : presetKey === "custom"
+        ? "自定义要求"
+        : DISCUSSION_PRESET_DISPLAY_LABELS[presetKey];
 
   const addMemberRow = () => {
-    if (members.length >= 5) return;
-    const index = members.length + 1;
-    setMembers([
-      ...members,
-      {
-        id: `member-${Date.now()}-${index}`,
-        label: `成员 ${index}`,
-        agentPresetId: "",
-        providerInstanceId: "",
-        model: "",
-      },
-    ]);
+    if (effectiveMembers.length >= 5) return;
+    setMembers([...effectiveMembers, buildNextAddedMember(effectiveMembers, candidates)]);
   };
 
   const removeMemberRow = (id: string) => {
-    if (members.length <= 2) return;
-    setMembers(members.filter((m) => m.id !== id));
+    if (effectiveMembers.length <= 2) return;
+    const nextMembers = effectiveMembers.filter((m) => m.id !== id);
+    setMembers(nextMembers);
+    if (effectiveHostMemberId === id && nextMembers[0]) {
+      setHostMemberId(nextMembers[0].id);
+    }
   };
 
-  const updateMemberRow = (id: string, patch: Partial<(typeof members)[number]>) => {
-    setMembers(members.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+  const updateMemberRow = (id: string, patch: Partial<LunaDiscussionDraftMember>) => {
+    setMembers(effectiveMembers.map((m) => (m.id === id ? { ...m, ...patch } : m)));
   };
 
   const handleSubmit = async () => {
-    if (!environmentId || !topic.trim() || members.length < 2 || submitting) return;
-    if (members.some((m) => !m.label.trim())) {
+    if (!environmentId || !canCreate || !topic.trim() || effectiveMembers.length < 2 || submitting)
+      return;
+    if (effectiveMembers.some((m) => !m.label.trim())) {
       toastManager.add({ type: "error", title: "请填写每位参与成员的名称" });
       return;
     }
+
+    const cleanedRequirements: LunaDiscussionRequirements = {
+      presets: requirements.presets,
+      ...(requirements.custom !== undefined ? { custom: requirements.custom } : {}),
+      ...(requirements.debateStances && Object.keys(requirements.debateStances).length > 0
+        ? { debateStances: requirements.debateStances }
+        : {}),
+      ...(requirements.anonymousPeerReview ? { anonymousPeerReview: true } : {}),
+    };
 
     setSubmitting(true);
     const res = await createDiscussion({
       environmentId,
       input: {
         topic: TrimmedNonEmptyString.make(topic.trim()),
-        ...(title.trim() ? { title: TrimmedNonEmptyString.make(title.trim()) } : {}),
         format,
         maxRounds,
+        ...(effectiveHostMemberId
+          ? { hostMemberId: TrimmedNonEmptyString.make(effectiveHostMemberId) }
+          : {}),
         ...(projectId ? { projectId: projectId as ProjectId } : {}),
-        requirements,
-        members: members.map((m) => ({
+        requirements: cleanedRequirements,
+        members: effectiveMembers.map((m) => ({
           id: TrimmedNonEmptyString.make(m.id),
           label: TrimmedNonEmptyString.make(m.label.trim()),
+          ...(m.stance.trim() ? { stance: m.stance.trim() } : {}),
           ...(m.agentPresetId ? { agentPresetId: m.agentPresetId } : {}),
           ...(m.providerInstanceId
             ? { providerInstanceId: TrimmedNonEmptyString.make(m.providerInstanceId) }
@@ -163,308 +262,710 @@ export function LunaDiscussionDraftPage() {
     });
   };
 
+  const rosterGridColumnsClass = hasAgentPresets
+    ? "md:grid-cols-[1.5rem_minmax(7rem,1fr)_minmax(6.25rem,0.85fr)_minmax(8rem,1.1fr)_minmax(6rem,0.85fr)_minmax(8rem,1.05fr)_auto]"
+    : "md:grid-cols-[1.5rem_minmax(7.5rem,1fr)_minmax(8.5rem,1.15fr)_minmax(6.5rem,0.9fr)_minmax(8.5rem,1.1fr)_auto]";
+
   return (
-    <div
-      data-luna-discussion-draft-page="true"
-      className="scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-6 py-8"
-    >
-      <div className="mx-auto w-full max-w-3xl space-y-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <LunaDraftModeSwitch
-            mode="discussion"
-            activeProjectId={projectId ? (projectId as ProjectId) : null}
-          />
-          <div>
-            <h1 className="text-xl font-semibold text-foreground">发起多智能体群聊讨论</h1>
-            <p className="mt-1 text-xs text-muted-foreground">
-              所有讨论成员运行在严格只读后台线程（不改动工作区，不刷屏侧栏），可随时插话、暂停或一键转看板任务。
-            </p>
+    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+      <div
+        data-luna-discussion-draft-page="true"
+        className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
+      >
+        <WorkspacePageHeader electron={isElectron} className="justify-between">
+          <span className="truncate text-sm font-medium text-foreground">新群聊</span>
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label="关闭新群聊"
+            data-luna-discussion-close="true"
+            onClick={() => void navigateToMainApp()}
+          >
+            <XIcon aria-hidden="true" />
+          </Button>
+        </WorkspacePageHeader>
+
+        {/* Scrollable top/middle workspace */}
+        <div className="scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto px-6 pt-4 pb-6">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+            <div className="flex flex-col items-center gap-3">
+              <LunaDraftModeSwitch
+                mode="discussion"
+                activeProjectId={projectId ? (projectId as ProjectId) : null}
+              />
+
+              <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                <span>讨论方式</span>
+                <Select
+                  value={format}
+                  onValueChange={(next) => {
+                    if (
+                      next === "auto" ||
+                      next === "roundtable" ||
+                      next === "review" ||
+                      next === "research"
+                    ) {
+                      setFormat(next);
+                    }
+                  }}
+                >
+                  <SelectTrigger
+                    variant="ghost"
+                    size="compact"
+                    className="w-auto min-w-0 shrink-0"
+                    data-luna-discussion-format-select="true"
+                    aria-label="讨论方式"
+                  >
+                    <SelectValue>{FORMAT_LABELS[format]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="start" alignItemWithTrigger={false} matchTriggerWidth={false}>
+                    {FORMAT_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.id} value={opt.id}>
+                        <div className="flex flex-col py-0.5">
+                          <span className="text-xs font-medium text-foreground">{opt.title}</span>
+                          <span className="text-2xs text-muted-foreground">{opt.hint}</span>
+                        </div>
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+
+                <span>
+                  {estimate.flowText} · {estimate.summaryText}（不等于额度）
+                </span>
+
+                {format === "auto" && topic.trim() ? (
+                  <Badge
+                    size="sm"
+                    variant="secondary"
+                    data-luna-discussion-recommended-format={estimate.resolvedFormat}
+                  >
+                    <ShieldCheckIcon aria-hidden="true" />
+                    <span>按「{FORMAT_RECOMMENDED_LABELS[estimate.resolvedFormat]}」启动</span>
+                  </Badge>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Table-like member roster */}
+            <div className="space-y-2">
+              <div
+                className={cn(
+                  "hidden md:grid items-center gap-2.5 px-3 text-2xs font-medium text-muted-foreground",
+                  rosterGridColumnsClass,
+                )}
+              >
+                <span />
+                <span>Agent</span>
+                {hasAgentPresets ? <span>角色</span> : null}
+                <span>模型</span>
+                <span>名字（@ 它时用）</span>
+                <span>立场或角度</span>
+                <span className="w-16 text-right" />
+              </div>
+
+              <div className="space-y-2" role="radiogroup" aria-label="主持人选择">
+                {effectiveMembers.map((member, idx) => {
+                  const selectedProvider =
+                    selectableProviders.find((p) => p.instanceId === member.providerInstanceId) ??
+                    providers.find((p) => p.instanceId === member.providerInstanceId) ??
+                    null;
+                  const providerOptions =
+                    selectedProvider &&
+                    !selectableProviders.some((p) => p.instanceId === selectedProvider.instanceId)
+                      ? [selectedProvider, ...selectableProviders]
+                      : selectableProviders;
+                  const selectedPreset =
+                    agents.find((agent) => agent.id === member.agentPresetId) ?? null;
+                  const selectedModel =
+                    selectedProvider?.models.find((m) => m.slug === member.model) ?? null;
+                  const isHost = effectiveHostMemberId === member.id;
+                  const otherLabels = effectiveMembers
+                    .filter((m) => m.id !== member.id)
+                    .map((m) => m.label);
+
+                  return (
+                    <div
+                      key={member.id}
+                      data-luna-discussion-member-row={member.id}
+                      className={cn(
+                        "grid grid-cols-1 items-center gap-2 rounded-xl border border-border/75 bg-card/70 px-3 py-2",
+                        rosterGridColumnsClass,
+                      )}
+                    >
+                      <span className="inline-flex size-6 items-center justify-center rounded-md bg-muted text-2xs font-semibold text-muted-foreground">
+                        {String.fromCharCode(65 + idx)}
+                      </span>
+
+                      <Select
+                        value={member.providerInstanceId || DEFAULT_INSTANCE_SENTINEL}
+                        onValueChange={(next) => {
+                          const nextId = next === DEFAULT_INSTANCE_SENTINEL || !next ? "" : next;
+                          const nextProv = providerOptions.find((p) => p.instanceId === nextId);
+                          const nextDefaultModel = nextProv
+                            ? (candidateById.get(nextProv.instanceId)?.defaultModelSlug ??
+                              nextProv.models[0]?.slug ??
+                              "")
+                            : "";
+                          const nextLabel =
+                            !member.labelTouched && nextProv
+                              ? disambiguateMemberLabel(
+                                  nextProv.displayName ?? nextProv.instanceId,
+                                  otherLabels,
+                                )
+                              : member.label;
+                          updateMemberRow(member.id, {
+                            providerInstanceId: nextId,
+                            model: nextDefaultModel,
+                            label: nextLabel,
+                          });
+                        }}
+                      >
+                        <SelectTrigger
+                          variant="ghost"
+                          size="compact"
+                          className="w-full min-w-0"
+                          aria-label={`成员 ${idx + 1} Agent`}
+                          data-luna-discussion-member-provider={member.id}
+                        >
+                          <SelectValue>
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                              {selectedProvider ? (
+                                <ProviderInstanceIcon
+                                  driverKind={selectedProvider.driver}
+                                  displayName={
+                                    selectedProvider.displayName ?? selectedProvider.instanceId
+                                  }
+                                  accentColor={selectedProvider.accentColor}
+                                  acpRegistryIconUrl={selectedProvider.iconUrl}
+                                  size="compact"
+                                />
+                              ) : (
+                                <BotIcon
+                                  aria-hidden="true"
+                                  className="size-3.5 shrink-0 text-muted-foreground"
+                                />
+                              )}
+                              <span className="truncate">
+                                {selectedProvider
+                                  ? (selectedProvider.displayName ?? selectedProvider.instanceId)
+                                  : "默认实例"}
+                              </span>
+                            </span>
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup
+                          align="start"
+                          alignItemWithTrigger={false}
+                          matchTriggerWidth={false}
+                          className="max-h-72"
+                        >
+                          <SelectItem value={DEFAULT_INSTANCE_SENTINEL}>
+                            默认实例（自动路由）
+                          </SelectItem>
+                          {providerOptions.map((provider) => {
+                            const quota = candidateById.get(provider.instanceId)?.quota;
+                            return (
+                              <SelectItem key={provider.instanceId} value={provider.instanceId}>
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <ProviderInstanceIcon
+                                    driverKind={provider.driver}
+                                    displayName={provider.displayName ?? provider.instanceId}
+                                    accentColor={provider.accentColor}
+                                    acpRegistryIconUrl={provider.iconUrl}
+                                    size="compact"
+                                  />
+                                  <span className="truncate">
+                                    {provider.displayName ?? provider.instanceId}
+                                  </span>
+                                  {quota &&
+                                  (quota.status === "tight" || quota.status === "exhausted") ? (
+                                    <Badge size="sm" variant={quota.badgeVariant}>
+                                      {quota.label}
+                                    </Badge>
+                                  ) : null}
+                                </span>
+                              </SelectItem>
+                            );
+                          })}
+                        </SelectPopup>
+                      </Select>
+
+                      {hasAgentPresets ? (
+                        <Select
+                          value={member.agentPresetId || NO_PRESET_SENTINEL}
+                          onValueChange={(next) => {
+                            const nextPresetId = next === NO_PRESET_SENTINEL || !next ? "" : next;
+                            const preset = agents.find((a) => a.id === nextPresetId);
+                            const boundProvider = preset?.providerInstanceId
+                              ? providerOptions.find(
+                                  (p) => p.instanceId === preset.providerInstanceId,
+                                )
+                              : undefined;
+                            const nextLabel =
+                              !member.labelTouched && preset
+                                ? disambiguateMemberLabel(preset.name, otherLabels)
+                                : member.label;
+                            updateMemberRow(member.id, {
+                              agentPresetId: nextPresetId,
+                              label: nextLabel,
+                              ...(boundProvider
+                                ? {
+                                    providerInstanceId: boundProvider.instanceId,
+                                    model:
+                                      preset?.model ??
+                                      candidateById.get(boundProvider.instanceId)
+                                        ?.defaultModelSlug ??
+                                      boundProvider.models[0]?.slug ??
+                                      "",
+                                  }
+                                : {}),
+                            });
+                          }}
+                        >
+                          <SelectTrigger
+                            variant="ghost"
+                            size="compact"
+                            className="w-full min-w-0"
+                            aria-label={`成员 ${idx + 1} 角色预设`}
+                          >
+                            <SelectValue>{selectedPreset?.name ?? "自由角色"}</SelectValue>
+                          </SelectTrigger>
+                          <SelectPopup
+                            align="start"
+                            alignItemWithTrigger={false}
+                            matchTriggerWidth={false}
+                            className="max-h-72"
+                          >
+                            <SelectItem value={NO_PRESET_SENTINEL}>自由角色（无预设）</SelectItem>
+                            {agents.map((agent) => (
+                              <SelectItem key={agent.id} value={agent.id}>
+                                {agent.name}
+                              </SelectItem>
+                            ))}
+                          </SelectPopup>
+                        </Select>
+                      ) : null}
+
+                      <Select
+                        disabled={!selectedProvider}
+                        value={member.model || DEFAULT_MODEL_SENTINEL}
+                        onValueChange={(next) => {
+                          const nextModel = next === DEFAULT_MODEL_SENTINEL || !next ? "" : next;
+                          updateMemberRow(member.id, { model: nextModel });
+                        }}
+                      >
+                        <SelectTrigger
+                          variant="ghost"
+                          size="compact"
+                          className="w-full min-w-0"
+                          aria-label={`成员 ${idx + 1} 模型`}
+                          data-luna-discussion-member-model={member.id}
+                        >
+                          <SelectValue>
+                            <span className="truncate font-mono">
+                              {selectedModel?.name ?? (member.model || "默认模型")}
+                            </span>
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup
+                          align="start"
+                          alignItemWithTrigger={false}
+                          matchTriggerWidth={false}
+                          className="max-h-72"
+                        >
+                          <SelectItem value={DEFAULT_MODEL_SENTINEL}>默认模型</SelectItem>
+                          {(selectedProvider?.models ?? []).map((m) => (
+                            <SelectItem key={m.slug} value={m.slug}>
+                              <span className="font-mono">{m.name}</span>
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+
+                      <Input
+                        size="compact"
+                        className="w-full min-w-0"
+                        aria-label={`成员 ${idx + 1} 名称`}
+                        value={member.label}
+                        onChange={(e) =>
+                          updateMemberRow(member.id, {
+                            label: e.target.value,
+                            labelTouched: true,
+                          })
+                        }
+                        placeholder="成员名称"
+                      />
+
+                      <Input
+                        size="compact"
+                        className="w-full min-w-0"
+                        data-luna-discussion-stance={member.id}
+                        aria-label={`成员 ${idx + 1} 立场或角度`}
+                        value={member.stance}
+                        onChange={(e) => updateMemberRow(member.id, { stance: e.target.value })}
+                        placeholder={
+                          idx === 0 ? "可不填，如：支持方案 A" : "可不填，如：反方 / 挑刺"
+                        }
+                      />
+
+                      <div className="flex shrink-0 items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={isHost}
+                          data-luna-discussion-host={member.id}
+                          onClick={() => setHostMemberId(member.id)}
+                          className={cn(
+                            "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs transition-colors",
+                            isHost
+                              ? "font-medium text-foreground"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={cn(
+                              "inline-flex size-3.5 items-center justify-center rounded-full border transition-colors",
+                              isHost
+                                ? "border-primary bg-primary/15"
+                                : "border-input bg-background",
+                            )}
+                          >
+                            {isHost ? <span className="size-1.5 rounded-full bg-primary" /> : null}
+                          </span>
+                          <span>主持</span>
+                        </button>
+
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={`移除成员 ${member.label}`}
+                          disabled={effectiveMembers.length <= 2}
+                          onClick={() => removeMemberRow(member.id)}
+                        >
+                          <XIcon aria-hidden="true" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  disabled={effectiveMembers.length >= 5}
+                  onClick={addMemberRow}
+                  data-luna-discussion-add-member="true"
+                >
+                  <PlusIcon aria-hidden="true" />
+                  <span>添加成员</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Collapsible discussion settings */}
+            <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen}>
+              <CollapsibleTrigger
+                data-luna-discussion-settings-toggle="true"
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {settingsOpen ? (
+                  <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+                ) : (
+                  <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+                )}
+                <span>讨论设置：{settingsSummary}</span>
+              </CollapsibleTrigger>
+
+              <CollapsiblePanel>
+                <div className="mt-2.5 space-y-3 rounded-xl border border-border/60 bg-muted/25 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="luna-disc-requirements-text"
+                      className="text-xs font-medium text-foreground"
+                    >
+                      讨论要求（可选）
+                    </label>
+
+                    <Select
+                      value={presetKey}
+                      onValueChange={(next) => {
+                        if (next === "none") {
+                          setRequirements({
+                            ...requirements,
+                            presets: [],
+                            custom: "",
+                          });
+                          return;
+                        }
+                        if (
+                          next === "concise" ||
+                          next === "consensus" ||
+                          next === "critique" ||
+                          next === "debate" ||
+                          next === "brainstorm"
+                        ) {
+                          setRequirements({
+                            ...requirements,
+                            presets: [next],
+                            custom: LUNA_DISCUSSION_PRESET_TEMPLATES[next],
+                          });
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        size="compact"
+                        variant="default"
+                        className="w-auto min-w-32 shrink-0"
+                        data-luna-discussion-preset-select="true"
+                        aria-label="讨论要求预设"
+                      >
+                        <SelectValue>{presetDisplayLabel}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup
+                        align="end"
+                        alignItemWithTrigger={false}
+                        matchTriggerWidth={false}
+                      >
+                        {PRESET_ORDER.map((id) => (
+                          <SelectItem key={id} value={id}>
+                            {DISCUSSION_PRESET_DISPLAY_LABELS[id]}
+                          </SelectItem>
+                        ))}
+                        <SelectItem value="none">不加额外要求</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  </div>
+
+                  <Textarea
+                    id="luna-disc-requirements-text"
+                    size="sm"
+                    rows={3}
+                    data-luna-discussion-requirements-input="true"
+                    value={requirements.custom ?? ""}
+                    onChange={(e) =>
+                      setRequirements({
+                        ...requirements,
+                        presets: [],
+                        custom: e.target.value,
+                      })
+                    }
+                    placeholder="输入所有成员需遵守的讨论规则（可选）..."
+                  />
+
+                  <p className="text-2xs text-muted-foreground">
+                    应用于所有成员、每轮发言和主持人总结。清空后不加额外要求；选择预设会替换当前内容。
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-5 pt-0.5 text-xs">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-muted-foreground">最多</span>
+                      <Select
+                        value={String(maxRounds)}
+                        onValueChange={(next) => {
+                          if (next) setMaxRounds(Number(next));
+                        }}
+                      >
+                        <SelectTrigger
+                          variant="ghost"
+                          size="compact"
+                          className="w-auto min-w-0 shrink-0"
+                          aria-label="轮次上限"
+                        >
+                          <SelectValue>{maxRounds} 轮</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup
+                          align="start"
+                          alignItemWithTrigger={false}
+                          matchTriggerWidth={false}
+                        >
+                          {[1, 2, 3, 4, 5, 6].map((n) => (
+                            <SelectItem key={n} value={String(n)}>
+                              {n} 轮
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                      <span className="text-2xs text-muted-foreground">
+                        (到达上限后自动由主持人总结)
+                      </span>
+                    </div>
+
+                    <Tooltip>
+                      <TooltipTrigger
+                        render={
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+                            <Checkbox
+                              data-luna-discussion-anonymous="true"
+                              checked={Boolean(requirements.anonymousPeerReview)}
+                              onCheckedChange={(checked) =>
+                                setRequirements({
+                                  ...requirements,
+                                  anonymousPeerReview: Boolean(checked),
+                                })
+                              }
+                            />
+                            <span>匿名互评</span>
+                          </label>
+                        }
+                      />
+                      <TooltipPopup>
+                        互相回应时将其他成员身份与模型名称匿名化为「成员 A / B / …」
+                      </TooltipPopup>
+                    </Tooltip>
+                  </div>
+                </div>
+              </CollapsiblePanel>
+            </Collapsible>
           </div>
         </div>
 
-        <section className="space-y-4 rounded-2xl border border-border/80 bg-card/70 p-5 shadow-2xs">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <label htmlFor="luna-disc-topic" className="text-xs font-medium text-foreground">
-                讨论议题
-              </label>
-              {format === "auto" && topic.trim() ? (
-                <Badge
-                  size="sm"
-                  variant="secondary"
-                  data-luna-discussion-recommended-format={recommended}
+        {/* Bottom pinned composer */}
+        <footer className="shrink-0 px-6 pt-2 pb-5">
+          <div className="mx-auto w-full max-w-4xl space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Popover open={projectMenuOpen} onOpenChange={setProjectMenuOpen}>
+                <PopoverTrigger
+                  render={
+                    <Button size="xs" variant="outline" data-luna-discussion-project-trigger="true">
+                      {selectedProject ? (
+                        <>
+                          <FolderIcon aria-hidden="true" />
+                          <span>{selectedProject.title}</span>
+                        </>
+                      ) : (
+                        <>
+                          <PlusIcon aria-hidden="true" />
+                          <span>添加项目</span>
+                        </>
+                      )}
+                    </Button>
+                  }
+                />
+                <PopoverPopup padding="compact" width="sm" align="start" side="top">
+                  <div className="max-h-60 space-y-0.5 overflow-y-auto">
+                    <button
+                      type="button"
+                      data-luna-discussion-project-option="__none__"
+                      onClick={() => {
+                        setProjectId("");
+                        setProjectMenuOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                        !projectId
+                          ? "bg-accent font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      )}
+                    >
+                      无项目（临时工作区）
+                    </button>
+                    {projects.map((project) => (
+                      <button
+                        key={project.id}
+                        type="button"
+                        data-luna-discussion-project-option={project.id}
+                        onClick={() => {
+                          setProjectId(project.id);
+                          setProjectMenuOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors",
+                          projectId === project.id
+                            ? "bg-accent font-medium text-foreground"
+                            : "text-foreground/85 hover:bg-accent/60 hover:text-foreground",
+                        )}
+                      >
+                        <FolderIcon
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                        />
+                        <span className="truncate">{project.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                </PopoverPopup>
+              </Popover>
+
+              {selectedProject ? (
+                <Button
+                  size="icon-micro"
+                  variant="ghost-muted"
+                  aria-label="清除已选项目"
+                  onClick={() => setProjectId("")}
                 >
-                  <ShieldCheckIcon aria-hidden="true" className="mr-1 size-3" />
-                  <span>将按「{FORMAT_LABELS[recommended]}」自动启动</span>
-                </Badge>
+                  <XIcon aria-hidden="true" />
+                </Button>
               ) : null}
             </div>
-            <textarea
-              id="luna-disc-topic"
-              rows={3}
-              data-luna-discussion-topic="true"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="例如：对比评估当前项目状态层的并发风险，或对某模块代码审查并输出可执行结论..."
-              className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none focus-visible:border-ring"
-            />
-          </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block space-y-1">
-              <span className="block text-2xs font-medium text-muted-foreground">标题（可选）</span>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="默认从首行自动提取"
-                className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+            <div className="rounded-2xl border border-input bg-card shadow-xs transition-colors focus-within:border-ring">
+              <textarea
+                id="luna-disc-topic"
+                rows={3}
+                data-luna-discussion-topic="true"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void handleSubmit();
+                  }
+                }}
+                placeholder="要讨论什么？写清楚问题和背景，例如：本仓库的状态层要不要拆成两层？各自的利弊是什么？"
+                className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm text-foreground outline-none placeholder:text-placeholder"
               />
-            </label>
 
-            <label className="block space-y-1">
-              <span className="block text-2xs font-medium text-muted-foreground">
-                关联项目（可选）
-              </span>
-              <select
-                aria-label="讨论关联项目"
-                value={projectId}
-                onChange={(e) => setProjectId(e.target.value)}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-              >
-                <option value="">无项目（自动使用临时工作区）</option>
-                {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
-                    {project.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="block space-y-1">
-              <span className="block text-2xs font-medium text-muted-foreground">轮次上限</span>
-              <select
-                aria-label="轮次上限"
-                value={maxRounds}
-                onChange={(e) => setMaxRounds(Number(e.target.value))}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-              >
-                {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <option key={n} value={n}>
-                    最多 {n} 轮
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-foreground">讨论模式</span>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {LUNA_DISCUSSION_FORMATS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-luna-discussion-format={item.id}
-                  onClick={() => setFormat(item.id)}
-                  className={cn(
-                    "cursor-pointer rounded-xl border p-2.5 text-left transition-colors",
-                    format === item.id
-                      ? "border-primary bg-primary/10"
-                      : "border-border/70 bg-background hover:border-border",
-                  )}
-                >
-                  <p className="text-xs font-semibold text-foreground">{item.label}</p>
-                  <p className="mt-0.5 text-2xs text-muted-foreground">{item.hint}</p>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <span className="block text-xs font-medium text-foreground">讨论要求与风格</span>
-            <div className="flex flex-wrap gap-1.5">
-              {LUNA_DISCUSSION_REQUIREMENT_PRESETS.map((preset) => {
-                const active = requirements.presets.includes(preset.id);
-                return (
-                  <Tooltip key={preset.id}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-1 pb-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Tooltip>
                     <TooltipTrigger
                       render={
-                        <button
-                          type="button"
-                          data-luna-discussion-preset={preset.id}
-                          onClick={() => togglePreset(preset.id)}
-                          className={cn(
-                            "cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors",
-                            active
-                              ? "border-primary bg-primary/10 font-medium text-foreground"
-                              : "border-border bg-background text-muted-foreground hover:text-foreground",
-                          )}
-                        >
-                          {preset.label}
-                        </button>
+                        <Badge size="sm" variant="secondary">
+                          <ShieldCheckIcon aria-hidden="true" />
+                          <span>成员只读</span>
+                        </Badge>
                       }
                     />
-                    <TooltipPopup>{preset.description}</TooltipPopup>
+                    <TooltipPopup>
+                      所有讨论成员运行在严格只读后台线程（不改动工作区，不刷屏侧栏）
+                    </TooltipPopup>
                   </Tooltip>
-                );
-              })}
-            </div>
-            <input
-              type="text"
-              value={requirements.custom ?? ""}
-              onChange={(e) => setRequirements({ ...requirements, custom: e.target.value })}
-              placeholder="补充讨论规则或验收标准（可选）..."
-              className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-            />
-          </div>
 
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-                <UsersIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                <span>讨论成员 ({members.length}/5，至少 2 名)</span>
-              </span>
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={members.length >= 5}
-                onClick={addMemberRow}
-                data-luna-discussion-add-member="true"
-              >
-                <PlusIcon aria-hidden="true" className="size-3.5" />
-                <span>添加成员</span>
-              </Button>
-            </div>
-
-            <div className="space-y-2">
-              {members.map((member, idx) => {
-                const selectedProvider = enabledProviders.find(
-                  (p) => p.instanceId === member.providerInstanceId,
-                );
-                return (
-                  <div
-                    key={member.id}
-                    data-luna-discussion-member-row={member.id}
-                    className="space-y-2 rounded-xl border border-border/70 bg-background/80 p-3"
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    onClick={() => setSettingsOpen((prev) => !prev)}
                   >
-                    <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-                      <input
-                        type="text"
-                        aria-label={`成员 ${idx + 1} 名称`}
-                        value={member.label}
-                        onChange={(e) => updateMemberRow(member.id, { label: e.target.value })}
-                        placeholder="成员角色名称"
-                        className="h-8 rounded-md border border-input bg-background px-2.5 text-xs font-medium text-foreground"
-                      />
+                    {maxRounds} 轮
+                  </Button>
 
-                      <select
-                        aria-label={`成员 ${idx + 1} 智能体预设`}
-                        value={member.agentPresetId}
-                        onChange={(e) => {
-                          const preset = agents.find((a) => a.id === e.target.value);
-                          updateMemberRow(member.id, {
-                            agentPresetId: e.target.value,
-                            ...(preset && !member.label.trim() ? { label: preset.name } : {}),
-                          });
-                        }}
-                        className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                      >
-                        <option value="">自由角色（无预设）</option>
-                        {agents.map((agent) => (
-                          <option key={agent.id} value={agent.id}>
-                            {agent.name}
-                          </option>
-                        ))}
-                      </select>
+                  {requirements.anonymousPeerReview ? (
+                    <Badge size="sm" variant="outline">
+                      匿名互评
+                    </Badge>
+                  ) : null}
+                </div>
 
-                      <select
-                        aria-label={`成员 ${idx + 1} 实例`}
-                        value={member.providerInstanceId}
-                        onChange={(e) => {
-                          const prov = enabledProviders.find(
-                            (p) => p.instanceId === e.target.value,
-                          );
-                          const defaultModel =
-                            prov?.models.find((m) => m.isDefault)?.slug ??
-                            prov?.models[0]?.slug ??
-                            "";
-                          updateMemberRow(member.id, {
-                            providerInstanceId: e.target.value,
-                            model: e.target.value ? defaultModel : "",
-                          });
-                        }}
-                        className="h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                      >
-                        <option value="">默认实例</option>
-                        {enabledProviders.map((provider) => (
-                          <option key={provider.instanceId} value={provider.instanceId}>
-                            {provider.displayName ?? provider.instanceId}
-                          </option>
-                        ))}
-                      </select>
-
-                      <select
-                        aria-label={`成员 ${idx + 1} 模型`}
-                        value={member.model}
-                        disabled={!selectedProvider}
-                        onChange={(e) => updateMemberRow(member.id, { model: e.target.value })}
-                        className="h-8 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground disabled:opacity-50"
-                      >
-                        <option value="">默认模型</option>
-                        {(selectedProvider?.models ?? []).map((m) => (
-                          <option key={m.slug} value={m.slug}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      <Button
-                        size="icon-xs"
-                        variant="ghost"
-                        aria-label={`移除成员 ${member.label}`}
-                        disabled={members.length <= 2}
-                        onClick={() => removeMemberRow(member.id)}
-                      >
-                        <Trash2Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                      </Button>
-                    </div>
-
-                    {debateEnabled ? (
-                      <input
-                        type="text"
-                        data-luna-discussion-stance={member.id}
-                        value={requirements.debateStances?.[member.id] ?? ""}
-                        onChange={(e) =>
-                          setRequirements({
-                            ...requirements,
-                            debateStances: {
-                              ...requirements.debateStances,
-                              [member.id]: e.target.value,
-                            },
-                          })
-                        }
-                        placeholder={`为「${member.label || `成员 ${idx + 1}`}」设定辩论立场（例如：正方 · 坚持拆微服务）`}
-                        className="h-7 w-full rounded-md border border-dashed border-primary/40 bg-primary/5 px-2.5 text-2xs text-foreground outline-none focus-visible:border-primary"
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
+                <Button
+                  size="sm"
+                  disabled={
+                    submitting || !canCreate || !topic.trim() || effectiveMembers.length < 2
+                  }
+                  onClick={() => void handleSubmit()}
+                  data-luna-create-discussion="true"
+                >
+                  <span>{submitting ? "启动中..." : "开始讨论"}</span>
+                  <CornerDownLeftIcon aria-hidden="true" />
+                </Button>
+              </div>
             </div>
           </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <Button
-              disabled={submitting || !canCreate || !topic.trim() || members.length < 2}
-              onClick={() => void handleSubmit()}
-              data-luna-create-discussion="true"
-            >
-              {submitting ? "创建讨论中..." : "发起群聊讨论"}
-            </Button>
-          </div>
-        </section>
+        </footer>
       </div>
-    </div>
+    </SidebarInset>
   );
 }

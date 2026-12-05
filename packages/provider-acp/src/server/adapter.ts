@@ -1907,6 +1907,7 @@ interface AcpNativeBuildConfiguration {
 
 interface ActiveAcpTurn {
   readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly providerTurnId: OrchestrationV2ProviderTurn["id"];
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
@@ -8372,7 +8373,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
 
         // Post-settle background work retains the latest turn policy.
         const clientPolicyContext = Effect.map(Ref.get(activeTurn), (context) => ({
-          policy: context?.input.runtimePolicy ?? latestRuntimePolicy,
+          policy: context?.runtimePolicy ?? latestRuntimePolicy,
           turnKey: context === null ? null : String(context.providerTurnId),
         }));
 
@@ -8631,7 +8632,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ? yield* Ref.get(activeTurn)
                     : yield* activeContext;
                   const disposition = dispositionFor(
-                    context?.input.runtimePolicy ?? latestRuntimePolicy,
+                    context?.runtimePolicy ?? latestRuntimePolicy,
                     policyRequest(
                       params.sessionId === (yield* Ref.get(activeSessionId))
                         ? context?.tools.get(params.toolCall.toolCallId)
@@ -8771,7 +8772,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   Effect.gen(function* () {
                     const context = yield* activeContext;
                     const disposition = acpMcpToolApprovalElicitationDisposition(
-                      context.input.runtimePolicy,
+                      context.runtimePolicy,
                       params,
                       transportRequestId,
                     );
@@ -9652,6 +9653,114 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Ref.set(configuredModes, yield* readModes);
           yield* Ref.set(configuredRuntimeMode, runtimePolicy.runtimeMode);
           yield* publishSessionConfiguration(runtime);
+        });
+
+        // Runs only while runtimeCallbackPermit is already held (never nested).
+        const applyLiveRuntimePolicyInCallback = Effect.fnUntraced(function* (
+          requestedSessionId: string,
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+        ) {
+          latestRuntimePolicy = runtimePolicy;
+          const context = yield* Ref.get(activeTurn);
+          if (
+            context !== null &&
+            !context.finalized &&
+            !context.interrupted &&
+            context.nativeThreadId === requestedSessionId
+          ) {
+            context.runtimePolicy = runtimePolicy;
+          }
+        });
+
+        // Runs outside runtimeTransitionPermit so slow wire writes never block approval responses or Stop.
+        const syncSessionRuntimePolicy = Effect.fnUntraced(function* (
+          requestedSessionId: string,
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
+        ) {
+          if (
+            (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
+            latestRuntimePolicy !== runtimePolicy ||
+            (yield* Ref.get(stoppedRunQuarantine)) ||
+            (yield* Ref.get(runtimeTeardownState))._tag !== "Idle"
+          ) {
+            return;
+          }
+          if (runtimePolicy.interactionMode === "plan") {
+            return;
+          }
+          if ((yield* Ref.get(pendingRuntimeRequests)).size > 0) {
+            if ((yield* Ref.get(configuredRuntimeMode)) !== runtimePolicy.runtimeMode) {
+              yield* Ref.set(configuredRuntimeMode, null);
+            }
+            return;
+          }
+          let synced = true;
+          for (const selection of flavor.sessionConfigForPolicy?.(runtimePolicy) ?? []) {
+            if (
+              (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
+              latestRuntimePolicy !== runtimePolicy
+            ) {
+              return;
+            }
+            const option = (yield* runtime.getConfigOptions).find(
+              (candidate) => candidate.id === selection.id,
+            );
+            if (option?.type !== "select" || option.currentValue === selection.value) continue;
+            const advertisedValues = option.options.flatMap((entry) =>
+              "value" in entry ? [entry.value] : entry.options.map((choice) => choice.value),
+            );
+            if (!advertisedValues.includes(selection.value)) continue;
+            const applied = yield* runtime.setConfigOption(selection.id, selection.value).pipe(
+              Effect.as(true),
+              Effect.timeoutOption("5 seconds"),
+              Effect.catch((cause) =>
+                Effect.logWarning("Failed to apply ACP session config option mid-session", {
+                  driver,
+                  optionId: selection.id,
+                  cause,
+                }).pipe(Effect.as(Option.none<boolean>())),
+              ),
+            );
+            if (!Option.contains(applied, true)) {
+              synced = false;
+            }
+          }
+          const policyMode = flavor.sessionModeForPolicy?.(runtimePolicy);
+          if (policyMode !== undefined) {
+            if (
+              (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
+              latestRuntimePolicy !== runtimePolicy
+            ) {
+              return;
+            }
+            const applied = yield* runtime.setMode(policyMode).pipe(
+              Effect.as(true),
+              Effect.timeoutOption("5 seconds"),
+              Effect.catch((cause) =>
+                Effect.logWarning("Failed to apply ACP session mode mid-session", {
+                  driver,
+                  modeId: policyMode,
+                  cause,
+                }).pipe(Effect.as(Option.none<boolean>())),
+              ),
+            );
+            if (!Option.contains(applied, true)) {
+              synced = false;
+            }
+          }
+          if (
+            (yield* Ref.get(activeSessionId)) !== requestedSessionId ||
+            latestRuntimePolicy !== runtimePolicy
+          ) {
+            return;
+          }
+          if (synced) {
+            yield* Ref.set(configuredModes, yield* readModes);
+            yield* Ref.set(configuredRuntimeMode, runtimePolicy.runtimeMode);
+            yield* publishSessionConfiguration(runtime);
+          } else {
+            yield* Ref.set(configuredRuntimeMode, null);
+          }
         });
 
         yield* configureSession(
@@ -10971,6 +11080,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             const context: ActiveAcpTurn = {
               input: turnInput,
+              runtimePolicy: turnInput.runtimePolicy,
               providerTurnId,
               nativeThreadId: requestedSessionId,
               nativeTurnId,
@@ -11307,6 +11417,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 generation,
                 Effect.gen(function* () {
                   if (context.finalized || context.interrupted) return false;
+                  if (
+                    turnInput.runtimePolicy !== undefined &&
+                    capabilities.sessions.supportsRuntimeModeSwitchInSession
+                  ) {
+                    yield* applyLiveRuntimePolicyInCallback(
+                      context.nativeThreadId,
+                      turnInput.runtimePolicy,
+                    );
+                  }
                   const compactionMarker = (yield* Ref.get(compactionMarkers)).get(
                     context.nativeThreadId,
                   );
@@ -11405,6 +11524,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Deferred.await(dispatched);
           // A wake run sent no prompt, so its inactivity watchdog waits for this one.
           yield* Deferred.succeed(context.promptDispatched, undefined);
+          if (
+            turnInput.runtimePolicy !== undefined &&
+            capabilities.sessions.supportsRuntimeModeSwitchInSession
+          ) {
+            yield* syncSessionRuntimePolicy(context.nativeThreadId, turnInput.runtimePolicy);
+          }
         });
 
         yield* Effect.addFinalizer(() =>
@@ -11658,6 +11783,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     yield* setActiveSessionSetup(activated);
                     const nextSelection = threadInput.modelSelection ?? input.modelSelection;
                     const nextRuntimePolicy = threadInput.runtimePolicy ?? input.runtimePolicy;
+                    latestRuntimePolicy = nextRuntimePolicy;
                     yield* configureSession(activated, nextSelection, nextRuntimePolicy);
                     yield* Ref.set(activeSelection, nextSelection);
                     yield* Ref.set(activeInteractionMode, nextRuntimePolicy.interactionMode);
@@ -11686,6 +11812,44 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               ),
           ),
           startTurn,
+          ...(capabilities.sessions.supportsRuntimeModeSwitchInSession
+            ? {
+                applyRuntimePolicy: Effect.fn("AcpAdapterV2.applyRuntimePolicy")(
+                  function* (policyInput) {
+                    const requestedSessionId = yield* nativeThreadId(
+                      driver,
+                      policyInput.providerThread,
+                    );
+                    const shouldSync = yield* runtimeTransitionPermit.withPermit(
+                      Effect.gen(function* () {
+                        const teardownState = yield* Ref.get(runtimeTeardownState);
+                        if (
+                          teardownState._tag !== "Idle" ||
+                          (yield* Ref.get(activeSessionId)) !== requestedSessionId
+                        ) {
+                          return false;
+                        }
+                        const generation = yield* Ref.get(runtimeCallbackGeneration);
+                        yield* runRuntimeCallbackAtGeneration(
+                          generation,
+                          applyLiveRuntimePolicyInCallback(
+                            requestedSessionId,
+                            policyInput.runtimePolicy,
+                          ),
+                        );
+                        return true;
+                      }),
+                    );
+                    if (shouldSync) {
+                      yield* syncSessionRuntimePolicy(
+                        requestedSessionId,
+                        policyInput.runtimePolicy,
+                      );
+                    }
+                  },
+                ),
+              }
+            : {}),
           ...(compactsContext
             ? {
                 compactThread: Effect.fn("AcpAdapterV2.compactThread")(function* (
@@ -11758,6 +11922,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     : appContextEntries.map(formatAcpAppContextEntry).join("\n");
               const appContextSequence =
                 appContextEntries.length === 0 ? 0 : ++context.appContextSequence;
+              if (
+                turnInput.runtimePolicy !== undefined &&
+                capabilities.sessions.supportsRuntimeModeSwitchInSession
+              ) {
+                const generation = yield* Ref.get(runtimeCallbackGeneration);
+                yield* runRuntimeCallbackAtGeneration(
+                  generation,
+                  applyLiveRuntimePolicyInCallback(context.nativeThreadId, turnInput.runtimePolicy),
+                );
+              }
               const steerId = yield* steering.send(
                 runtime,
                 context.nativeThreadId,
@@ -11801,6 +11975,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   compactionMarker,
                   sequence: appContextSequence,
                 });
+              }
+              if (
+                turnInput.runtimePolicy !== undefined &&
+                capabilities.sessions.supportsRuntimeModeSwitchInSession
+              ) {
+                yield* syncSessionRuntimePolicy(context.nativeThreadId, turnInput.runtimePolicy);
               }
             },
             (effect, turnInput) =>

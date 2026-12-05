@@ -1706,6 +1706,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, one {{count} merge request associée, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}} other {{count} merge requests associées, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}}}} cr {{count, plural, one {{count} demande de modification associée, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}} other {{count} demandes de modification associées, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}}}} other {{count, plural, one {{count} pull request associée, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}} other {{count} pull requests associées, globalement {state, select, pending {statut en attente} draft {brouillon} open {ouvert} merged {fusionné} other {fermé}}}}}}",
   "6435447ce7656f13": "Afficher {label}",
   "76b5803935a3adcd": "Ouvrir {label}",
+  "b62b5c8ef10071e1": "Could not apply permission mode",
+  "f597860c2939672e": "This permission mode was not saved. {detail}",
   "2c550c1d3c7bb8ba": "Retirez des pièces jointes du brouillon avant de restaurer ce message. Un message peut contenir au maximum {max} pièces jointes.",
   "6112d1a87300d1d0": "Le message non envoyé n’a pas pu être restauré.",
   "bf83acfba3fad1f7": "Le message n’a pas pu être envoyé.",

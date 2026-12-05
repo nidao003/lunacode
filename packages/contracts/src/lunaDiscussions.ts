@@ -57,12 +57,14 @@ export const LunaDiscussionRequirements = Schema.Struct({
   presets: Schema.Array(LunaDiscussionRequirementPreset),
   custom: Schema.optional(Schema.String),
   debateStances: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  anonymousPeerReview: Schema.optional(Schema.Boolean),
 });
 export type LunaDiscussionRequirements = typeof LunaDiscussionRequirements.Type;
 
 export const LunaDiscussionMemberInput = Schema.Struct({
   id: Schema.optional(TrimmedNonEmptyString),
   label: TrimmedNonEmptyString,
+  stance: Schema.optional(Schema.String),
   agentPresetId: Schema.optional(LunaAgentPresetId),
   providerInstanceId: Schema.optional(TrimmedNonEmptyString),
   model: Schema.optional(TrimmedNonEmptyString),
@@ -72,6 +74,7 @@ export type LunaDiscussionMemberInput = typeof LunaDiscussionMemberInput.Type;
 export const LunaDiscussionMember = Schema.Struct({
   id: TrimmedNonEmptyString,
   label: TrimmedNonEmptyString,
+  stance: Schema.optional(Schema.String),
   agentPresetId: Schema.optional(LunaAgentPresetId),
   providerInstanceId: Schema.optional(TrimmedNonEmptyString),
   model: Schema.optional(TrimmedNonEmptyString),
@@ -103,6 +106,7 @@ export const LunaDiscussion = Schema.Struct({
   round: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   maxRounds: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
   projectId: Schema.optional(ProjectId),
+  hostMemberId: Schema.optional(TrimmedNonEmptyString),
   requirements: LunaDiscussionRequirements,
   members: Schema.Array(LunaDiscussionMember),
   turns: Schema.Array(LunaDiscussionTurn),
@@ -139,6 +143,7 @@ export const LunaDiscussionCreateInput = Schema.Struct({
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(10)),
   ),
   projectId: Schema.optional(ProjectId),
+  hostMemberId: Schema.optional(TrimmedNonEmptyString),
   requirements: Schema.optional(LunaDiscussionRequirements),
   members: Schema.Array(LunaDiscussionMemberInput).check(
     Schema.isMinLength(2),

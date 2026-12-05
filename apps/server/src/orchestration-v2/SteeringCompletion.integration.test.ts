@@ -34,6 +34,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -4650,4 +4651,309 @@ it.effect("an agent's auto send steers past its own explicitly queued message", 
       ),
     );
   }),
+);
+
+it.effect(
+  "refuses thread.runtime-mode.set during an active turn when the session cannot switch in-session",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("runtime-mode-non-switchable");
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const detachedCount = yield* Ref.make(0);
+      const capabilities = {
+        ...CodexProviderCapabilitiesV2,
+        sessions: {
+          ...CodexProviderCapabilitiesV2.sessions,
+          supportsRuntimeModeSwitchInSession: false,
+        },
+      };
+      const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+        instanceId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        getCapabilities: () => Effect.succeed(capabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: (input) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            return {
+              instanceId,
+              driver: ProviderDriverKind.make("claudeAgent"),
+              providerSessionId: input.providerSessionId,
+              providerSession: {
+                id: input.providerSessionId,
+                driver: ProviderDriverKind.make("claudeAgent"),
+                providerInstanceId: instanceId,
+                status: "ready",
+                cwd,
+                model: runSelection.model,
+                capabilities,
+                createdAt: now,
+                updatedAt: now,
+                lastError: null,
+              },
+              events: Stream.fromQueue(events),
+              ensureThread: ({ threadId }) =>
+                Effect.succeed({
+                  id: ProviderThreadId.make(`provider-thread:${threadId}`),
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  providerInstanceId: instanceId,
+                  providerSessionId: input.providerSessionId,
+                  appThreadId: threadId,
+                  ownerNodeId: null,
+                  nativeThreadRef: null,
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: null,
+                  lastRunOrdinal: null,
+                  handoffIds: [],
+                  forkedFrom: null,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+              startTurn: (turn) =>
+                Queue.offer(events, {
+                  type: "provider_turn.updated",
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  providerTurn: {
+                    id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                    providerThreadId: turn.providerThread.id,
+                    nodeId: turn.rootNodeId,
+                    runAttemptId: turn.attemptId,
+                    nativeTurnRef: null,
+                    ordinal: turn.providerTurnOrdinal,
+                    status: "running",
+                    startedAt: now,
+                    completedAt: null,
+                  },
+                }),
+              steerTurn: () => Effect.void,
+              interruptTurn: () => Effect.void,
+              respondToRuntimeRequest: () => Effect.void,
+              readThreadSnapshot: () => Effect.die("unused"),
+              rollbackThread: () => Effect.die("unused"),
+              forkThread: () => Effect.die("unused"),
+              hasPendingBackgroundWorkForThread: () => Effect.succeed(false),
+              hasPendingBackgroundWork: Effect.succeed(false),
+              unloadThread: () => Ref.update(detachedCount, (count) => count + 1),
+            };
+          }),
+      };
+      const layer = ProviderReplayHarness.layerWithRegistry(
+        { name: "runtime-mode-non-switchable" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = ThreadId.make("thread:runtime-mode-non-switchable");
+        const projectId = ProjectId.make("project:runtime-mode-non-switchable");
+        const running = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === threadId &&
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-thread"),
+          threadId,
+          projectId,
+          title: "Thread",
+          modelSelection: runSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start"),
+          threadId,
+          messageId: MessageId.make("message:start"),
+          text: "working",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+
+        const failure = yield* orchestrator
+          .dispatch({
+            type: "thread.runtime-mode.set",
+            commandId: CommandId.make("switch-mode-while-running"),
+            threadId,
+            runtimeMode: "full-access",
+          })
+          .pipe(Effect.flip);
+        assert.instanceOf(failure, Orchestrator.OrchestratorDispatchError);
+        yield* worker.drain();
+        assert.equal(yield* Ref.get(detachedCount), 0);
+        const projection = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(projection.thread.runtimeMode, "approval-required");
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "enqueues and applies provider-session.apply-runtime-policy during an active switchable turn",
+  () =>
+    Effect.gen(function* () {
+      const cwd = yield* checkpointWorkspace("runtime-mode-live-switch");
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const appliedPolicies = yield* Ref.make<
+        ReadonlyArray<ProviderAdapter.ProviderAdapterV2RuntimePolicy>
+      >([]);
+      const capabilities = {
+        ...CodexProviderCapabilitiesV2,
+        sessions: {
+          ...CodexProviderCapabilitiesV2.sessions,
+          supportsRuntimeModeSwitchInSession: true,
+        },
+      };
+      const adapter: ProviderAdapter.ProviderAdapterV2["Service"] = {
+        instanceId,
+        driver: ProviderDriverKind.make("antigravity"),
+        getCapabilities: () => Effect.succeed(capabilities),
+        planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
+        openSession: (input) =>
+          Effect.gen(function* () {
+            const now = yield* DateTime.now;
+            return {
+              instanceId,
+              driver: ProviderDriverKind.make("antigravity"),
+              providerSessionId: input.providerSessionId,
+              providerSession: {
+                id: input.providerSessionId,
+                driver: ProviderDriverKind.make("antigravity"),
+                providerInstanceId: instanceId,
+                status: "ready",
+                cwd,
+                model: runSelection.model,
+                capabilities,
+                createdAt: now,
+                updatedAt: now,
+                lastError: null,
+              },
+              events: Stream.fromQueue(events),
+              ensureThread: ({ threadId }) =>
+                Effect.succeed({
+                  id: ProviderThreadId.make(`provider-thread:${threadId}`),
+                  driver: ProviderDriverKind.make("antigravity"),
+                  providerInstanceId: instanceId,
+                  providerSessionId: input.providerSessionId,
+                  appThreadId: threadId,
+                  ownerNodeId: null,
+                  nativeThreadRef: null,
+                  nativeConversationHeadRef: null,
+                  status: "idle",
+                  firstRunOrdinal: null,
+                  lastRunOrdinal: null,
+                  handoffIds: [],
+                  forkedFrom: null,
+                  createdAt: now,
+                  updatedAt: now,
+                }),
+              resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+              startTurn: (turn) =>
+                Queue.offer(events, {
+                  type: "provider_turn.updated",
+                  driver: ProviderDriverKind.make("antigravity"),
+                  providerTurn: {
+                    id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+                    providerThreadId: turn.providerThread.id,
+                    nodeId: turn.rootNodeId,
+                    runAttemptId: turn.attemptId,
+                    nativeTurnRef: null,
+                    ordinal: turn.providerTurnOrdinal,
+                    status: "running",
+                    startedAt: now,
+                    completedAt: null,
+                  },
+                }),
+              applyRuntimePolicy: ({ runtimePolicy }) =>
+                Ref.update(appliedPolicies, (current) => [...current, runtimePolicy]),
+              steerTurn: () => Effect.void,
+              interruptTurn: () => Effect.void,
+              respondToRuntimeRequest: () => Effect.void,
+              readThreadSnapshot: () => Effect.die("unused"),
+              rollbackThread: () => Effect.die("unused"),
+              forkThread: () => Effect.die("unused"),
+            };
+          }),
+      };
+      const layer = ProviderReplayHarness.layerWithRegistry(
+        { name: "runtime-mode-live-switch" },
+        ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      );
+
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+        const threadId = ThreadId.make("thread:runtime-mode-live-switch");
+        const projectId = ProjectId.make("project:runtime-mode-live-switch");
+        const running = yield* orchestrator.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === threadId &&
+              event.type === "provider-turn.updated" &&
+              event.payload.status === "running",
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("create-thread"),
+          threadId,
+          projectId,
+          title: "Thread",
+          modelSelection: runSelection,
+          runtimeMode: "approval-required",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: cwd,
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make("start"),
+          threadId,
+          messageId: MessageId.make("message:start"),
+          text: "working",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make("upgrade-to-full-access"),
+          threadId,
+          runtimeMode: "full-access",
+        });
+        yield* worker.drain();
+
+        const applied = yield* Ref.get(appliedPolicies);
+        assert.deepEqual(
+          applied.map((policy) => policy.runtimeMode),
+          ["full-access"],
+        );
+      }).pipe(Effect.provide(layer));
+    }),
 );

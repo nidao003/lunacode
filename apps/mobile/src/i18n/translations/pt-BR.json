@@ -1706,6 +1706,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, one {{count} merge request vinculado, no geral {state, select, pending {status pendente} draft {rascunho} open {aberto} merged {mesclado} other {fechado}}} other {{count} merge requests vinculados, no geral {state, select, pending {status pendente} draft {rascunho} open {aberto} merged {mesclado} other {fechado}}}}} cr {{count, plural, one {{count} solicitação de alteração vinculada, no geral {state, select, pending {status pendente} draft {rascunho} open {aberta} merged {mesclada} other {fechada}}} other {{count} solicitações de alteração vinculadas, no geral {state, select, pending {status pendente} draft {rascunho} open {aberta} merged {mesclada} other {fechada}}}}} other {{count, plural, one {{count} pull request vinculado, no geral {state, select, pending {status pendente} draft {rascunho} open {aberto} merged {mesclado} other {fechado}}} other {{count} pull requests vinculados, no geral {state, select, pending {status pendente} draft {rascunho} open {aberto} merged {mesclado} other {fechado}}}}}}",
   "6435447ce7656f13": "Mostrar {label}",
   "76b5803935a3adcd": "Abrir {label}",
+  "b62b5c8ef10071e1": "Could not apply permission mode",
+  "f597860c2939672e": "This permission mode was not saved. {detail}",
   "2c550c1d3c7bb8ba": "Remova os anexos do rascunho antes de restaurar esta mensagem. As mensagens podem conter no máximo {max} anexos.",
   "6112d1a87300d1d0": "Não foi possível restaurar a mensagem não enviada.",
   "bf83acfba3fad1f7": "Não foi possível enviar a mensagem.",

@@ -39,7 +39,7 @@ export function LunaDraftModeSwitch({
       data-luna-draft-mode-switch="true"
       role="tablist"
       aria-label="创建模式切换"
-      className="inline-flex items-center rounded-full border border-border/80 bg-muted/60 p-1 shadow-xs"
+      className="inline-flex items-center rounded-lg border border-border/75 bg-muted/60 p-0.5 shadow-xs"
     >
       <button
         type="button"
@@ -48,7 +48,7 @@ export function LunaDraftModeSwitch({
         data-luna-draft-mode="single"
         onClick={switchToSingle}
         className={cn(
-          "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+          "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors",
           mode === "single"
             ? "bg-background text-foreground shadow-2xs"
             : "text-muted-foreground hover:text-foreground",
@@ -64,7 +64,7 @@ export function LunaDraftModeSwitch({
         data-luna-draft-mode="discussion"
         onClick={switchToDiscussion}
         className={cn(
-          "inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+          "inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors",
           mode === "discussion"
             ? "bg-background text-foreground shadow-2xs"
             : "text-muted-foreground hover:text-foreground",

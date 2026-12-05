@@ -1707,6 +1707,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, other {{count} 个已关联的 MR，整体{state, select, pending {状态待定} draft {草稿} open {开放} merged {已合并} other {已关闭}}}}} cr {{count, plural, other {{count} 个已关联的 change request，整体{state, select, pending {状态待定} draft {草稿} open {开放} merged {已合并} other {已关闭}}}}} other {{count, plural, other {{count} 个已关联的 PR，整体{state, select, pending {状态待定} draft {草稿} open {开放} merged {已合并} other {已关闭}}}}}}",
   "6435447ce7656f13": "显示 {label}",
   "76b5803935a3adcd": "打开 {label}",
+  "b62b5c8ef10071e1": "无法应用权限模式",
+  "f597860c2939672e": "此权限模式未保存。{detail}",
   "2c550c1d3c7bb8ba": "恢复此消息前，请先从草稿中移除附件。每条消息最多可包含 {max} 个附件。",
   "6112d1a87300d1d0": "无法恢复未发送的消息。",
   "bf83acfba3fad1f7": "无法发送消息。",

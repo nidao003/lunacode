@@ -1706,6 +1706,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, one {{count} linked merge requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}} other {{count} linked merge requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}}}} cr {{count, plural, one {{count} linked change requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}} other {{count} linked change requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}}}} other {{count, plural, one {{count} linked pull requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}} other {{count} linked pull requests, overall {state, select, pending {status pending} draft {draft} open {open} merged {merged} other {closed}}}}}}",
   "6435447ce7656f13": "Show {label}",
   "76b5803935a3adcd": "Open {label}",
+  "b62b5c8ef10071e1": "Could not apply permission mode",
+  "f597860c2939672e": "This permission mode was not saved. {detail}",
   "2c550c1d3c7bb8ba": "Remove attachments from the draft before restoring this message. Messages can contain at most {max} attachments.",
   "6112d1a87300d1d0": "The unsent message could not be restored.",
   "bf83acfba3fad1f7": "The message could not be sent.",

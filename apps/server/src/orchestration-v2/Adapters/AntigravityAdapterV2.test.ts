@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
+  type ProviderTurnId,
   RunAttemptId,
   RunId,
   ThreadId,
@@ -47,7 +48,10 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { makeAcpAdapterV2 } from "@t3tools/provider-acp/server/adapter";
-import { makeAntigravityAcpRuntime } from "../../provider/acp/AntigravityAcpSupport.ts";
+import {
+  antigravitySessionMode,
+  makeAntigravityAcpRuntime,
+} from "../../provider/acp/AntigravityAcpSupport.ts";
 import { normalizeAntigravitySessionUpdate } from "../../provider/acp/AntigravityProtocol.ts";
 import { ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE } from "../../provider/antigravityAuthSupport.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -4155,5 +4159,313 @@ describe("AntigravityAdapterV2 update_steps checklist", () => {
         ["Create b.txt", "running"],
       ]);
     }).pipe(Effect.provide(layerSession)),
+  );
+});
+
+describe("AntigravityAdapterV2 live runtime policy", () => {
+  const openLivePolicySession = Effect.fn("AntigravityAdapterV2Test.openLivePolicySession")(
+    function* (initialRuntimeMode: "approval-required" | "full-access") {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const path = yield* Path.Path;
+      const crypto = yield* SecureRandom.SecureRandom;
+      const mockAgentPath = yield* path.fromFileUrl(
+        new URL("../../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      let requestPermission: Parameters<RuntimeService["handleRequestPermission"]>[0] | undefined;
+      let onOutgoingResponse: AntigravityAdapterV2RuntimeInput["onOutgoingResponse"];
+      const firstPromptStarted = yield* Deferred.make<void>();
+      const steerPromptSent = yield* Deferred.make<void>();
+      const releasePrompts = yield* Deferred.make<void>();
+      const wireModesSet: Array<string> = [];
+      let promptCount = 0;
+      const instanceId = ProviderInstanceId.make(`antigravity-live-policy-${initialRuntimeMode}`);
+      const threadId = ThreadId.make(`thread-antigravity-live-policy-${initialRuntimeMode}`);
+      const adapter = yield* makeAntigravityAdapterV2({
+        instanceId,
+        selfInvocation: yield* resolveSelfInvocation(),
+        makeRuntime: (input) => {
+          onOutgoingResponse = input.onOutgoingResponse;
+          return makeAntigravityAcpRuntime({
+            ...input,
+            childProcessSpawner,
+            spawn: {
+              command: process.execPath,
+              args: [mockAgentPath],
+              cwd: input.cwd,
+              env: {
+                T3_ACP_ANTIGRAVITY: "1",
+                T3_ACP_AGENT_VERSION: "1.5.1",
+              },
+            },
+          }).pipe(
+            Effect.provideService(SecureRandom.SecureRandom, crypto),
+            Effect.map((runtime): RuntimeService => ({
+              ...runtime,
+              // Mirror AntigravityDriver's setMode guard so tests also verify wire compliance.
+              setMode: (modeId) =>
+                runtime.getModeState.pipe(
+                  Effect.flatMap((modeState) => {
+                    const wireMode = antigravitySessionMode(modeId, modeState);
+                    wireModesSet.push(wireMode);
+                    return runtime.setMode(wireMode);
+                  }),
+                ),
+              handleRequestPermission: (handler) =>
+                Effect.sync(() => {
+                  requestPermission = handler;
+                }).pipe(Effect.andThen(runtime.handleRequestPermission(handler))),
+              prompt: (_payload, promptOptions) =>
+                Effect.gen(function* () {
+                  promptCount += 1;
+                  if (promptOptions?.dispatched !== undefined) {
+                    yield* Deferred.succeed(promptOptions.dispatched, undefined);
+                  }
+                  if (promptCount === 1) {
+                    yield* Deferred.succeed(firstPromptStarted, undefined);
+                  } else {
+                    yield* Deferred.succeed(steerPromptSent, undefined);
+                  }
+                  yield* Deferred.await(releasePrompts);
+                  return { stopReason: "end_turn" as const };
+                }),
+            })),
+          );
+        },
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+      });
+
+      const makePolicy = (runtimeMode: "approval-required" | "full-access") =>
+        ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode,
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+      const initialPolicy = makePolicy(initialRuntimeMode);
+      const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+      const session = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make(
+          `provider-session-live-policy-${initialRuntimeMode}`,
+        ),
+        modelSelection,
+        runtimePolicy: initialPolicy,
+      });
+      const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+      const startedTurnId = yield* Deferred.make<ProviderTurnId>();
+      yield* session.events.pipe(
+        Stream.runForEach((event) =>
+          Effect.gen(function* () {
+            if (event.type === "provider_turn.updated") {
+              yield* Deferred.succeed(startedTurnId, event.providerTurn.id);
+            }
+            yield* Queue.offer(events, event);
+          }),
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const providerThread = yield* session.ensureThread({
+        threadId,
+        modelSelection,
+        runtimePolicy: initialPolicy,
+      });
+      const now = yield* DateTime.now;
+      yield* session.startTurn({
+        ...makeTurnInput({
+          threadId,
+          providerThread,
+          instanceId,
+          runtimePolicy: initialPolicy,
+          modelSelection,
+          now,
+        }),
+        runId: RunId.make(`run-live-policy-${initialRuntimeMode}`),
+        attemptId: RunAttemptId.make(`attempt-live-policy-${initialRuntimeMode}`),
+        rootNodeId: NodeId.make(`node-live-policy-${initialRuntimeMode}`),
+      });
+      yield* Deferred.await(firstPromptStarted);
+      const providerTurnId = yield* Deferred.await(startedTurnId);
+
+      const nextPendingApprovalId = Effect.gen(function* () {
+        while (true) {
+          const event = yield* Queue.take(events);
+          if (
+            event.type === "runtime_request.updated" &&
+            event.runtimeRequest.status === "pending"
+          ) {
+            return event.runtimeRequest.id;
+          }
+        }
+      });
+
+      const askExecutePermission = (callId: string, commandLine: string) =>
+        requestPermission === undefined
+          ? Effect.die("the adapter must register handleRequestPermission")
+          : requestPermission(
+              {
+                sessionId: "mock-session-1",
+                toolCall: {
+                  toolCallId: callId,
+                  kind: "execute",
+                  title: "Ran command",
+                  status: "pending",
+                  rawInput: { CommandLine: commandLine },
+                },
+                options: [
+                  { optionId: "allow", name: "Allow", kind: "allow_once" },
+                  { optionId: "allow-always", name: "Allow always", kind: "allow_always" },
+                  { optionId: "reject", name: "Reject", kind: "reject_once" },
+                ],
+              },
+              { requestId: `transport:${callId}`, method: "session/request_permission" },
+            );
+
+      const respondToPendingApproval = <A, E>(input: {
+        readonly requestId: Parameters<typeof session.respondToRuntimeRequest>[0]["requestId"];
+        readonly decision: "accept" | "decline";
+        readonly transportRequestId: string;
+        readonly permissionFiber: Fiber.Fiber<A, E>;
+      }) =>
+        Effect.gen(function* () {
+          const responseFiber = yield* session
+            .respondToRuntimeRequest({
+              requestId: input.requestId,
+              decision: input.decision,
+            })
+            .pipe(Effect.forkScoped);
+          const permissionResponse = yield* Fiber.join(input.permissionFiber);
+          if (onOutgoingResponse === undefined) {
+            return yield* Effect.die("ACP runtime must expose onOutgoingResponse");
+          }
+          yield* onOutgoingResponse(input.transportRequestId);
+          yield* Fiber.join(responseFiber);
+          return permissionResponse;
+        });
+
+      return {
+        threadId,
+        session,
+        providerThread,
+        providerTurnId,
+        makePolicy,
+        wireModesSet,
+        nextPendingApprovalId,
+        askExecutePermission,
+        respondToPendingApproval,
+        awaitSteerSent: Deferred.await(steerPromptSent),
+        finishTurn: Deferred.succeed(releasePrompts, undefined).pipe(
+          Effect.andThen(
+            Stream.fromQueue(events).pipe(
+              Stream.filter((event) => event.type === "turn.terminal"),
+              Stream.runHead,
+            ),
+          ),
+        ),
+      };
+    },
+  );
+
+  it.effect(
+    "switches a running turn from supervised to full-access without deadlocking pending approvals or sending yolo",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openLivePolicySession("approval-required");
+        const firstFiber = yield* harness
+          .askExecutePermission("call-before-upgrade", "echo before")
+          .pipe(Effect.forkChild);
+        const firstRequestId = yield* harness.nextPendingApprovalId;
+
+        // Switching to full-access while a permission card is open must not block respondToRuntimeRequest.
+        yield* harness.session.applyRuntimePolicy!({
+          providerThread: harness.providerThread,
+          runtimePolicy: harness.makePolicy("full-access"),
+        });
+        assert.deepEqual(
+          yield* harness.respondToPendingApproval({
+            requestId: firstRequestId,
+            decision: "accept",
+            transportRequestId: "transport:call-before-upgrade",
+            permissionFiber: firstFiber,
+          }),
+          {
+            outcome: { outcome: "selected", optionId: "allow" },
+          },
+        );
+
+        const secondResponse = yield* harness.askExecutePermission(
+          "call-after-upgrade",
+          "echo after",
+        );
+        assert.deepEqual(secondResponse, {
+          outcome: { outcome: "selected", optionId: "allow" },
+        });
+        assert.isFalse(harness.wireModesSet.includes("yolo"));
+        assert.isFalse(harness.wireModesSet.includes("auto_edit"));
+        yield* harness.finishTurn;
+      }).pipe(Effect.provide(layerSession), Effect.scoped),
+  );
+
+  it.effect(
+    "downgrades a running turn from full-access to supervised on the very next permission request",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openLivePolicySession("full-access");
+        assert.deepEqual(yield* harness.askExecutePermission("call-while-full", "echo fast"), {
+          outcome: { outcome: "selected", optionId: "allow" },
+        });
+
+        yield* harness.session.applyRuntimePolicy!({
+          providerThread: harness.providerThread,
+          runtimePolicy: harness.makePolicy("approval-required"),
+        });
+
+        const secondFiber = yield* harness
+          .askExecutePermission("call-after-downgrade", "echo guarded")
+          .pipe(Effect.forkChild);
+        const requestId = yield* harness.nextPendingApprovalId;
+        assert.deepEqual(
+          yield* harness.respondToPendingApproval({
+            requestId,
+            decision: "decline",
+            transportRequestId: "transport:call-after-downgrade",
+            permissionFiber: secondFiber,
+          }),
+          {
+            outcome: { outcome: "selected", optionId: "reject" },
+          },
+        );
+        yield* harness.finishTurn;
+      }).pipe(Effect.provide(layerSession), Effect.scoped),
+  );
+
+  it.effect(
+    "applies steerTurn runtimePolicy immediately so a steered full-access turn auto-approves subsequent commands",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openLivePolicySession("approval-required");
+        yield* harness.session.steerTurn({
+          threadId: harness.threadId,
+          runId: RunId.make("run-live-policy-approval-required"),
+          providerThread: harness.providerThread,
+          providerTurnId: harness.providerTurnId,
+          runtimePolicy: harness.makePolicy("full-access"),
+          message: {
+            messageId: MessageId.make("message-steer-full-access"),
+            text: "continue with full access",
+            attachments: [],
+            createdBy: "user",
+            creationSource: "web",
+          },
+        });
+        yield* harness.awaitSteerSent;
+
+        assert.deepEqual(yield* harness.askExecutePermission("call-after-steer", "echo steered"), {
+          outcome: { outcome: "selected", optionId: "allow" },
+        });
+        assert.isFalse(harness.wireModesSet.includes("yolo"));
+        assert.isFalse(harness.wireModesSet.includes("auto_edit"));
+        yield* harness.finishTurn;
+      }).pipe(Effect.provide(layerSession), Effect.scoped),
   );
 });

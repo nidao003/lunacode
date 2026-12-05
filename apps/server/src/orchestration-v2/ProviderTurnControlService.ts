@@ -23,6 +23,7 @@ import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as RuntimePolicy from "./RuntimePolicy.ts";
 
 const yieldToRuntime = Effect.yieldNow.pipe(
   Effect.andThen(
@@ -86,6 +87,18 @@ export interface ProviderTurnControlServiceV2Shape {
     | ProviderSessionManager.ProviderSessionManagerV2Error
     | ProviderAdapter.ProviderAdapterV2Error
   >;
+  /** Best effort: a session that moved or closed picks the policy up when its next turn starts. */
+  readonly applyRuntimePolicy: (input: {
+    readonly threadId: ThreadId;
+    readonly providerSessionId: ProviderSessionId;
+    readonly providerThreadId: ProviderThreadId;
+  }) => Effect.Effect<
+    void,
+    | ProjectionStore.ProjectionStoreV2Error
+    | ProviderSessionManager.ProviderSessionManagerV2Error
+    | ProviderAdapter.ProviderAdapterV2Error
+    | RuntimePolicy.RuntimePolicyV2Error
+  >;
   /** Best effort: a provider thread that is no longer live picks the title up when its next turn starts. */
   readonly applyThreadTitle: (input: {
     readonly threadId: ThreadId;
@@ -118,6 +131,7 @@ export const layer: Layer.Layer<
   | McpAppModelContext.McpAppModelContext
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
+  | RuntimePolicy.RuntimePolicyV2
 > = Layer.effect(
   ProviderTurnControlServiceV2,
   Effect.gen(function* () {
@@ -125,6 +139,7 @@ export const layer: Layer.Layer<
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
+    const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
 
     const load = Effect.fn("ProviderTurnControlService.load")(function* (input: {
       readonly threadId: ThreadId;
@@ -260,6 +275,29 @@ export const layer: Layer.Layer<
           yield* session.value.applyModelSelection({
             providerThread,
             modelSelection: input.modelSelection,
+          });
+        },
+      ),
+      applyRuntimePolicy: Effect.fn("ProviderTurnControlService.applyRuntimePolicy")(
+        function* (input) {
+          const { thread, providerThreads } = yield* projections.getThreadRecords(input.threadId, [
+            "providerThreads",
+          ]);
+          const providerThread = providerThreads.find(
+            (candidate) => candidate.id === input.providerThreadId,
+          );
+          if (providerThread?.providerSessionId !== input.providerSessionId) {
+            return;
+          }
+          const session = yield* sessions.get(input.providerSessionId);
+          if (Option.isNone(session) || session.value.applyRuntimePolicy === undefined) return;
+          const resolvedPolicy = yield* runtimePolicy.resolve({
+            thread,
+            modelSelection: thread.modelSelection,
+          });
+          yield* session.value.applyRuntimePolicy({
+            providerThread,
+            runtimePolicy: resolvedPolicy,
           });
         },
       ),
@@ -452,6 +490,17 @@ export const layer: Layer.Layer<
             mcpAppModelContext,
             input.threadId,
           );
+          const resolvedRuntimePolicy =
+            loaded.session.value.applyRuntimePolicy === undefined
+              ? undefined
+              : yield* projections.getThread(input.threadId).pipe(
+                  Effect.flatMap((thread) =>
+                    runtimePolicy.resolve({
+                      thread,
+                      modelSelection: input.modelSelection ?? thread.modelSelection,
+                    }),
+                  ),
+                );
           yield* loaded.session.value
             .steerTurn({
               threadId: input.threadId,
@@ -461,6 +510,9 @@ export const layer: Layer.Layer<
               ...(input.modelSelection === undefined
                 ? {}
                 : { modelSelection: input.modelSelection }),
+              ...(resolvedRuntimePolicy === undefined
+                ? {}
+                : { runtimePolicy: resolvedRuntimePolicy }),
               ...(appContext.length === 0 ? {} : { appContext }),
               message: {
                 messageId: message.id,

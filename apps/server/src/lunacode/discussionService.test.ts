@@ -280,3 +280,113 @@ it.effect("runs review flow and reconciles interrupted discussions on restart", 
     }),
   ).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect(
+  "routes hostMemberId for research planning and conclusion, preserves stance across newTopic, supports anonymousPeerReview, and reassigns host on member removal",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-host-" });
+        const recordedCalls: Array<{
+          readonly memberId: string;
+          readonly phase: string;
+          readonly prompt: string;
+        }> = [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.sync(() => {
+              recordedCalls.push({
+                memberId: input.member.id,
+                phase: input.discussion.phase,
+                prompt: input.prompt,
+              });
+              if (input.discussion.phase === "research_planning") {
+                return { content: "- [成员 A]: 检查并发写锁\n- [成员 C]: 检查文件备份" };
+              }
+              if (input.discussion.phase === "research_synthesizing") {
+                return { content: "Host B 综合报告：保留原子写与备份。" };
+              }
+              return { content: `成员 ${input.member.id} 已完成分析。` };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-host-" })));
+
+        const created = (yield* service.create({
+          topic: "调研并对比本地持久化可靠性",
+          format: "research",
+          hostMemberId: "m2",
+          requirements: {
+            presets: ["concise"],
+            custom: "- 控制在 400 字以内",
+            anonymousPeerReview: true,
+          },
+          members: [
+            { id: "m1", label: "Claude", stance: "偏重性能" },
+            { id: "m2", label: "Codex", stance: "主机协调" },
+            { id: "m3", label: "Kimi", stance: "偏重容错" },
+          ],
+        })).discussion;
+
+        expect(created.hostMemberId).toBe("m2");
+
+        const concluded = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded",
+        );
+        expect(concluded.conclusion).toContain("Host B 综合报告");
+
+        // Research plan and synthesis ran on m2 (not m1)
+        const planCall = recordedCalls.find((c) => c.phase === "research_planning");
+        expect(planCall?.memberId).toBe("m2");
+        expect(planCall?.prompt).toContain("控制在 400 字以内");
+        expect(planCall?.prompt).toContain("主机协调");
+        expect(planCall?.prompt).not.toContain("Claude");
+
+        const investCalls = recordedCalls.filter((c) => c.phase === "research_investigating");
+        expect(investCalls.map((c) => c.memberId).sort()).toEqual(["m1", "m3"]);
+        expect(investCalls.find((c) => c.memberId === "m1")?.prompt).toContain("检查并发写锁");
+        expect(investCalls.find((c) => c.memberId === "m3")?.prompt).toContain("检查文件备份");
+
+        const synthCall = recordedCalls.find((c) => c.phase === "research_synthesizing");
+        expect(synthCall?.memberId).toBe("m2");
+        expect(synthCall?.prompt).toContain("[第 2 轮 · 成员 A]");
+        expect(synthCall?.prompt).not.toContain("Claude");
+
+        // Switch topic preserves stance & hostMemberId
+        const callsBeforeNewTopic = recordedCalls.length;
+        yield* service.newTopic({
+          id: created.id,
+          topic: "讨论热重载方案",
+          format: "roundtable",
+        });
+        yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded" && d.topic === "讨论热重载方案",
+        );
+        const postTopicM1 = (yield* service.get(created.id)).discussion.members.find(
+          (m) => m.id === "m1",
+        );
+        expect(postTopicM1?.stance).toBe("偏重性能");
+        const postTopicCalls = recordedCalls.slice(callsBeforeNewTopic);
+        const finalConclude = postTopicCalls[postTopicCalls.length - 1];
+        expect(finalConclude?.memberId).toBe("m2");
+
+        // Removing current host reassigns hostMemberId to first remaining member
+        const afterRemove = (yield* service.removeMember({
+          id: created.id,
+          memberId: "m2",
+        })).discussion;
+        expect(afterRemove.hostMemberId).toBe("m1");
+        expect(afterRemove.members.map((m) => m.id)).toEqual(["m1", "m3"]);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);

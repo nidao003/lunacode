@@ -2,76 +2,59 @@ import {
   type LunaDiscussionCreateFormat,
   type LunaDiscussionRequirements,
 } from "@t3tools/contracts";
-import { DEFAULT_DISCUSSION_REQUIREMENTS } from "@t3tools/shared/lunaDiscussion";
+import { DEFAULT_DRAFT_DISCUSSION_REQUIREMENTS } from "@t3tools/shared/lunaDiscussion";
 import { create } from "zustand";
 
 export interface LunaDiscussionDraftMember {
   readonly id: string;
   readonly label: string;
+  readonly stance: string;
   readonly agentPresetId: string;
   readonly providerInstanceId: string;
   readonly model: string;
-}
-
-function createInitialMembers(): Array<LunaDiscussionDraftMember> {
-  return [
-    {
-      id: "member-1",
-      label: "架构视角",
-      agentPresetId: "",
-      providerInstanceId: "",
-      model: "",
-    },
-    {
-      id: "member-2",
-      label: "审查视角",
-      agentPresetId: "",
-      providerInstanceId: "",
-      model: "",
-    },
-  ];
+  readonly labelTouched?: boolean;
 }
 
 interface LunaDiscussionDraftState {
   readonly topic: string;
-  readonly title: string;
   readonly projectId: string;
   readonly format: LunaDiscussionCreateFormat;
   readonly maxRounds: number;
+  readonly hostMemberId: string;
   readonly requirements: LunaDiscussionRequirements;
-  readonly members: Array<LunaDiscussionDraftMember>;
+  readonly members: Array<LunaDiscussionDraftMember> | null;
   setTopic: (topic: string) => void;
-  setTitle: (title: string) => void;
   setProjectId: (projectId: string) => void;
   setFormat: (format: LunaDiscussionCreateFormat) => void;
   setMaxRounds: (maxRounds: number) => void;
+  setHostMemberId: (hostMemberId: string) => void;
   setRequirements: (requirements: LunaDiscussionRequirements) => void;
-  setMembers: (members: Array<LunaDiscussionDraftMember>) => void;
+  setMembers: (members: Array<LunaDiscussionDraftMember> | null) => void;
   resetDraft: () => void;
 }
 
 export const useLunaDiscussionDraftStore = create<LunaDiscussionDraftState>((set) => ({
   topic: "",
-  title: "",
   projectId: "",
   format: "auto",
   maxRounds: 3,
-  requirements: DEFAULT_DISCUSSION_REQUIREMENTS,
-  members: createInitialMembers(),
+  hostMemberId: "member-1",
+  requirements: DEFAULT_DRAFT_DISCUSSION_REQUIREMENTS,
+  members: null,
   setTopic: (topic) => set({ topic }),
-  setTitle: (title) => set({ title }),
   setProjectId: (projectId) => set({ projectId }),
   setFormat: (format) => set({ format }),
   setMaxRounds: (maxRounds) => set({ maxRounds }),
+  setHostMemberId: (hostMemberId) => set({ hostMemberId }),
   setRequirements: (requirements) => set({ requirements }),
   setMembers: (members) => set({ members }),
   resetDraft: () =>
     set({
       topic: "",
-      title: "",
       format: "auto",
       maxRounds: 3,
-      requirements: DEFAULT_DISCUSSION_REQUIREMENTS,
-      members: createInitialMembers(),
+      hostMemberId: "member-1",
+      requirements: DEFAULT_DRAFT_DISCUSSION_REQUIREMENTS,
+      members: null,
     }),
 }));

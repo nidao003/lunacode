@@ -1706,6 +1706,8 @@
   "d826b4d06ca4c134": "{term, select, mr {{count, plural, one {Привязанных мерж-реквестов: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}} other {Привязанных мерж-реквестов: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}}}} cr {{count, plural, one {Привязанных запросов на изменение: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}} other {Привязанных запросов на изменение: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}}}} other {{count, plural, one {Привязанных пул-реквестов: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}} other {Привязанных пул-реквестов: {count}, в целом {state, select, pending {статус ожидается} draft {черновик} open {открыт} merged {слит} other {закрыт}}}}}}",
   "6435447ce7656f13": "Показать {label}",
   "76b5803935a3adcd": "Открыть {label}",
+  "b62b5c8ef10071e1": "Could not apply permission mode",
+  "f597860c2939672e": "This permission mode was not saved. {detail}",
   "2c550c1d3c7bb8ba": "Удалите вложения из черновика, прежде чем восстанавливать это сообщение. Сообщение может содержать не больше {max} вложений.",
   "6112d1a87300d1d0": "Не удалось восстановить неотправленное сообщение.",
   "bf83acfba3fad1f7": "Не удалось отправить сообщение.",
