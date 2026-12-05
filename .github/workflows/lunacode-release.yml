@@ -233,7 +233,7 @@ jobs:
     name: Desktop macOS arm64
     needs: [prepare, build_bundle]
     if: needs.prepare.outputs.mac_arm64 == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
@@ -393,7 +393,7 @@ jobs:
     name: Desktop macOS x64
     needs: [prepare, build_bundle]
     if: needs.prepare.outputs.mac_x64 == 'true'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
