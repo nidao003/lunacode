@@ -269,13 +269,12 @@ jobs:
     if: >-
       ${{
         always() &&
-        !cancelled() &&
         needs.prepare.result == 'success' &&
         needs.build_bundle.result == 'success' &&
         needs.prepare.outputs.mac_arm64 == 'true' &&
         needs.desktop_mac_arm64.result == 'cancelled'
       }}
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
@@ -345,13 +344,12 @@ jobs:
     if: >-
       ${{
         always() &&
-        !cancelled() &&
         needs.prepare.result == 'success' &&
         needs.build_bundle.result == 'success' &&
         needs.prepare.outputs.mac_x64 == 'true' &&
         needs.desktop_mac_x64.result == 'cancelled'
       }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
@@ -781,7 +779,7 @@ jobs:
     needs: [prepare]
     if: needs.prepare.outputs.ios_ipa == 'true'
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - name: Sparse checkout
         shell: bash
@@ -808,13 +806,12 @@ jobs:
     if: >-
       ${{
         always() &&
-        !cancelled() &&
         needs.prepare.result == 'success' &&
         needs.prepare.outputs.ios_ipa == 'true' &&
         needs.mobile_ios_ipa.result == 'cancelled'
       }}
-    runs-on: macos-15
-    timeout-minutes: 60
+    runs-on: macos-15-intel
+    timeout-minutes: 120
     steps:
       - name: Sparse checkout
         shell: bash
@@ -938,7 +935,6 @@ jobs:
     if: >-
       ${{
         always() &&
-        !cancelled() &&
         needs.prepare.result == 'success' &&
         (needs.prepare.outputs.need_desktop_bundle == 'true' || needs.prepare.outputs.android_apk == 'true' || needs.prepare.outputs.ios_ipa == 'true') &&
         (needs.prepare.outputs.mac_arm64 != 'true' || needs.desktop_mac_arm64.result == 'success' || needs.desktop_mac_arm64_fallback.result == 'success') &&

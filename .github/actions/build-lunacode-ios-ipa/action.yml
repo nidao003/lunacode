@@ -22,12 +22,16 @@ runs:
         install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
         save-pnpm-store: ${{ inputs.save_pnpm_store }}
 
-    - name: Cache CocoaPods
+    - name: Cache CocoaPods, React Native prebuilts, and SwiftPM
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ~/Library/Caches/CocoaPods
-        key: lunacode-ios-pods-${{ runner.arch }}-${{ hashFiles('apps/mobile/package.json', 'apps/mobile/app.config.ts', 'apps/mobile/plugins/**', 'apps/mobile/modules/**', 'pnpm-lock.yaml') }}
+        path: |
+          ~/Library/Caches/CocoaPods
+          ~/Library/Caches/ReactNative
+          ~/Library/Caches/org.swift.swiftpm
+        key: lunacode-ios-deps-${{ runner.arch }}-${{ hashFiles('apps/mobile/package.json', 'apps/mobile/app.config.ts', 'apps/mobile/plugins/**', 'apps/mobile/modules/**', 'pnpm-lock.yaml') }}
         restore-keys: |
+          lunacode-ios-deps-${{ runner.arch }}-
           lunacode-ios-pods-${{ runner.arch }}-
 
     - name: Prebuild and install iOS CocoaPods
