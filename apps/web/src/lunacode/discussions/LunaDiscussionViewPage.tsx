@@ -36,7 +36,9 @@ import { toastManager } from "../../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../components/ui/tooltip";
 import { resolveHostMember } from "@t3tools/shared/lunaDiscussion";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
@@ -305,7 +307,14 @@ export function LunaDiscussionViewPage() {
         className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
       >
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
+        <header
+          data-luna-discussion-header="true"
+          className={cn(
+            "flex min-h-[var(--workspace-topbar-height)] flex-wrap items-center justify-between gap-3 border-b border-border/70 py-2.5 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+            isElectron && "drag-region wco:pr-(--workspace-native-controls-inset)",
+            COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+          )}
+        >
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               {editingTitle !== null ? (
@@ -350,7 +359,7 @@ export function LunaDiscussionViewPage() {
             <p className="truncate text-xs text-muted-foreground">{discussion.topic}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 [-webkit-app-region:no-drag]">
             {/* View mode toggle */}
             <div className="inline-flex rounded-md border border-border bg-card p-0.5">
               <button

@@ -14,6 +14,12 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
+import {
+  resolveLunaProviderModels,
+  resolveLunaVisibleDefaultModelSlug,
+  useLunaMergedSettings,
+} from "../lunaModelOptions";
+import { LunaNativeModelOptionList } from "../LunaModelSelectItems";
 
 const INPUT_CLASS =
   "h-7.5 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/25";
@@ -32,6 +38,7 @@ export function LunaFlowRolesPanel({
   readonly onChangeSpec: (next: FlowSpec) => void;
 }) {
   const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? [];
+  const settings = useLunaMergedSettings(environmentId);
   const agentsQuery = useEnvironmentQuery(
     serverEnvironment.lunaAgents({ environmentId, input: {} }),
   );
@@ -58,8 +65,10 @@ export function LunaFlowRolesPanel({
       candidate = `bot_${idx}`;
     }
     const defaultProvider = providers.find((p) => p.enabled && p.models.length > 0);
-    const defaultModel =
-      defaultProvider?.models.find((m) => m.isDefault) ?? defaultProvider?.models[0];
+    const defaultModelSlug =
+      resolveLunaVisibleDefaultModelSlug(defaultProvider, settings) ??
+      defaultProvider?.models.find((m) => m.isDefault)?.slug ??
+      defaultProvider?.models[0]?.slug;
     onChangeSpec({
       ...spec,
       bots: {
@@ -69,8 +78,8 @@ export function LunaFlowRolesPanel({
           runtimeMode: "approval-required",
           workspace: "worktree",
           workspaceBaseRef: "HEAD",
-          ...(defaultProvider && defaultModel
-            ? { providerInstanceId: defaultProvider.instanceId, model: defaultModel.slug }
+          ...(defaultProvider && defaultModelSlug
+            ? { providerInstanceId: defaultProvider.instanceId, model: defaultModelSlug }
             : {}),
         },
       },
@@ -156,6 +165,11 @@ export function LunaFlowRolesPanel({
             ).length;
             const selectedProvider =
               providers.find((p) => p.instanceId === role.providerInstanceId) ?? null;
+            const resolvedModels = resolveLunaProviderModels({
+              provider: selectedProvider,
+              settings,
+              selectedModelSlug: role.model,
+            });
 
             return (
               <section
@@ -208,14 +222,16 @@ export function LunaFlowRolesPanel({
                       onChange={(event) => {
                         const instId = event.target.value;
                         const found = providers.find((p) => p.instanceId === instId);
-                        const firstModel =
-                          found?.models.find((m) => m.isDefault) ?? found?.models[0];
+                        const firstModelSlug =
+                          resolveLunaVisibleDefaultModelSlug(found, settings) ??
+                          found?.models.find((m) => m.isDefault)?.slug ??
+                          found?.models[0]?.slug;
                         patchBot(botId, (cur) => ({
                           ...cur,
                           ...(instId
                             ? {
                                 providerInstanceId: instId,
-                                ...(firstModel ? { model: firstModel.slug } : {}),
+                                ...(firstModelSlug ? { model: firstModelSlug } : {}),
                               }
                             : { providerInstanceId: undefined, model: undefined }),
                         }));
@@ -232,7 +248,7 @@ export function LunaFlowRolesPanel({
 
                   <label className="block space-y-1">
                     <span className="block text-xs font-medium text-muted-foreground">模型</span>
-                    {selectedProvider && selectedProvider.models.length > 0 ? (
+                    {selectedProvider && resolvedModels.models.length > 0 ? (
                       <select
                         className={SELECT_CLASS}
                         value={role.model ?? ""}
@@ -245,11 +261,10 @@ export function LunaFlowRolesPanel({
                         }}
                       >
                         <option value="">默认模型</option>
-                        {selectedProvider.models.map((m) => (
-                          <option key={m.slug} value={m.slug}>
-                            {m.name}
-                          </option>
-                        ))}
+                        <LunaNativeModelOptionList
+                          groups={resolvedModels.groups}
+                          hasSubProviders={resolvedModels.hasSubProviders}
+                        />
                       </select>
                     ) : (
                       <input

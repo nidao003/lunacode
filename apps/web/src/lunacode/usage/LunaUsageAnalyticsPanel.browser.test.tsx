@@ -199,6 +199,37 @@ describe("LunaUsageAnalyticsPanel", () => {
 
     expect(screen.container.textContent).toContain("再次点击恢复全部");
     expect(screen.container.textContent).toContain("查看全部 Provider");
+    expect(screen.container.textContent).toContain("估算值 · 非账单");
+
+    // 53-week Token activity heatmap & mode switching
+    const heatmap = screen.container.querySelector('[data-luna-activity-heatmap="true"]');
+    expect(heatmap).not.toBeNull();
+    expect(heatmap?.getAttribute("data-luna-activity-mode")).toBe("daily");
+
+    const weeklyBtn = screen.container.querySelector(
+      '[data-luna-activity-mode-btn="weekly"]',
+    ) as HTMLButtonElement | null;
+    expect(weeklyBtn).not.toBeNull();
+    await act(() => {
+      weeklyBtn!.click();
+    });
+    expect(heatmap?.getAttribute("data-luna-activity-mode")).toBe("weekly");
+
+    // Switch into per-Provider Bento mode
+    const claudeBentoTab = screen.container.querySelector(
+      '[data-luna-usage-bento-tab="claude"]',
+    ) as HTMLButtonElement | null;
+    expect(claudeBentoTab).not.toBeNull();
+    await act(() => {
+      claudeBentoTab!.click();
+    });
+
+    const bentoCard = screen.container.querySelector('[data-luna-provider-bento="claude"]');
+    expect(bentoCard).not.toBeNull();
+    expect(bentoCard?.textContent).toContain("近 1 天 Tokens");
+    expect(bentoCard?.textContent).toContain("30 天 Tokens");
+    expect(bentoCard?.textContent).toContain("53 周累计 Tokens");
+    expect(bentoCard?.textContent).toContain("估算值 · 非账单");
   });
 
   it("calls onChangeHiddenProviders when isolating and restoring in UsagePage highlights", async () => {

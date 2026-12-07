@@ -52,6 +52,8 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { LunaSquadLaunchDialog } from "./agents/LunaSquadLaunchDialog";
 import { useLunaDelegationFocusStore } from "./lunaDelegationFocusStore";
+import { resolveLunaProviderModels, useLunaMergedSettings } from "./lunaModelOptions";
+import { LunaNativeModelOptionList } from "./LunaModelSelectItems";
 import {
   buildDelegationProviderCandidates,
   DELEGATION_ROLES,
@@ -175,12 +177,12 @@ export function LunaDelegationDialog(props: LunaDelegationDialogProps) {
       candidates[0]?.provider.instanceId ??
       "",
   );
+  const settings = useLunaMergedSettings(props.environmentId);
   const selectedCandidate =
     candidates.find((candidate) => candidate.provider.instanceId === selectedInstanceId) ??
     candidates[0] ??
     null;
 
-  const availableModels = selectedCandidate?.provider.models ?? [];
   const [selectedModelSlug, setSelectedModelSlug] = useState<string>(
     () =>
       initialPreset?.model ??
@@ -188,9 +190,18 @@ export function LunaDelegationDialog(props: LunaDelegationDialogProps) {
       selectedCandidate?.defaultModelSlug ??
       "",
   );
+  const resolvedModels = resolveLunaProviderModels({
+    provider: selectedCandidate?.provider,
+    settings,
+    selectedModelSlug,
+  });
+  const availableModels = resolvedModels.models;
   const activeModelSlug = availableModels.some((m) => m.slug === selectedModelSlug)
     ? selectedModelSlug
-    : (selectedCandidate?.defaultModelSlug ?? availableModels[0]?.slug ?? "");
+    : (resolvedModels.defaultModelSlug ??
+      selectedCandidate?.defaultModelSlug ??
+      availableModels[0]?.slug ??
+      "");
 
   const selectedModelQuota = selectedCandidate
     ? evaluateCachedProviderQuota(selectedCandidate.provider, nowMs, activeModelSlug || undefined)
@@ -549,11 +560,14 @@ export function LunaDelegationDialog(props: LunaDelegationDialogProps) {
                             disabled={submitting || availableModels.length === 0}
                             className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
                           >
-                            {availableModels.map((model) => (
-                              <option key={model.slug} value={model.slug}>
-                                {model.name} ({model.slug})
-                              </option>
-                            ))}
+                            {availableModels.length > 0 ? (
+                              <LunaNativeModelOptionList
+                                groups={resolvedModels.groups}
+                                hasSubProviders={resolvedModels.hasSubProviders}
+                              />
+                            ) : (
+                              <option value="">暂无已开启模型</option>
+                            )}
                           </select>
                         </label>
                       </div>

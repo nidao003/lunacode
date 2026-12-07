@@ -39,6 +39,12 @@ import {
   buildDelegationProviderCandidates,
   evaluateCachedProviderQuota,
 } from "../lunaDelegationDialog.logic";
+import {
+  resolveLunaProviderModels,
+  resolveLunaVisibleDefaultModelSlug,
+  useLunaMergedSettings,
+} from "../lunaModelOptions";
+import { LunaNativeModelOptionList } from "../LunaModelSelectItems";
 import { cn } from "~/lib/utils";
 
 function triggerMarkdownDownload(fileName: string, content: string) {
@@ -100,7 +106,13 @@ export function LunaAgentEditorDialog({
 
   const selectedCandidate =
     candidates.find((c) => c.provider.instanceId === providerInstanceId) ?? null;
-  const availableModels = selectedCandidate?.provider.models ?? [];
+  const settings = useLunaMergedSettings(environmentId);
+  const resolvedModels = resolveLunaProviderModels({
+    provider: selectedCandidate?.provider,
+    settings,
+    selectedModelSlug: model,
+  });
+  const availableModels = resolvedModels.models;
   const quotaStatus = selectedCandidate
     ? evaluateCachedProviderQuota(selectedCandidate.provider, renderNowMs, model || undefined)
     : null;
@@ -365,7 +377,11 @@ export function LunaAgentEditorDialog({
                       const nextId = e.target.value;
                       setProviderInstanceId(nextId);
                       const cand = candidates.find((c) => c.provider.instanceId === nextId);
-                      setModel(cand?.defaultModelSlug ?? "");
+                      setModel(
+                        resolveLunaVisibleDefaultModelSlug(cand?.provider, settings) ??
+                          cand?.defaultModelSlug ??
+                          "",
+                      );
                     }}
                     className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:border-ring"
                   >
@@ -387,11 +403,10 @@ export function LunaAgentEditorDialog({
                       className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
                     >
                       <option value="">默认模型</option>
-                      {availableModels.map((item) => (
-                        <option key={item.slug} value={item.slug}>
-                          {item.name}
-                        </option>
-                      ))}
+                      <LunaNativeModelOptionList
+                        groups={resolvedModels.groups}
+                        hasSubProviders={resolvedModels.hasSubProviders}
+                      />
                     </select>
                   ) : (
                     <input

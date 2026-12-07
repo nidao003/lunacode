@@ -10,6 +10,7 @@ import {
   type LunaAgentPreset,
   type LunaDiscussion,
 } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -103,12 +104,48 @@ vi.mock(import("~/state/server"), async (original) => {
       slashCommands: [],
       skills: [],
     },
+    {
+      instanceId: ProviderInstanceId.make("opencode"),
+      driver: ProviderDriverKind.make("opencode"),
+      displayName: "OpenCode",
+      enabled: true,
+      installed: true,
+      version: null,
+      status: "ready" as const,
+      auth: { status: "authenticated" as const },
+      checkedAt: "2026-12-04T00:00:00.000Z",
+      models: [
+        {
+          slug: "opencode/big-pickle",
+          name: "Big Pickle",
+          subProvider: "OpenCode Zen",
+          isCustom: false,
+          isDefault: true,
+        },
+        {
+          slug: "openrouter/deepseek/deepseek-v4-pro",
+          name: "DeepSeek V4 Pro",
+          subProvider: "OpenRouter",
+          isCustom: false,
+        },
+        {
+          slug: "deepseek/deepseek-v4-pro",
+          name: "DeepSeek V4 Pro",
+          subProvider: "DeepSeek",
+          isCustom: false,
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    },
   ]);
+  const settingsAtom = Atom.make(DEFAULT_SERVER_SETTINGS);
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
       providersValueAtom: (() => providersAtom) as never,
+      settingsValueAtom: (() => settingsAtom) as never,
       lunaAgents: (() =>
         Atom.make(AsyncResult.success({ directory: "/tmp", agents: testState.agents }))) as never,
       lunaDiscussionsLive: (() =>
@@ -154,6 +191,7 @@ vi.mock(import("~/state/use-atom-command"), (() => ({
     },
 })) as never);
 
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { act, render } from "../../../test/render";
 import { LunaDiscussionDraftPage } from "./LunaDiscussionDraftPage";
 import { LunaDiscussionViewPage } from "./LunaDiscussionViewPage";
@@ -438,5 +476,60 @@ describe("LunaDiscussions UI", () => {
         }),
       }),
     );
+
+    // Header uses collapsed sidebar safe inset & non-drag action region
+    const header = screen.container.querySelector('[data-luna-discussion-header="true"]');
+    expect(header).not.toBeNull();
+  });
+
+  it("filters out disabled models and displays sub-provider groups & labels for OpenCode", async () => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      providerModelPreferences: {
+        [ProviderInstanceId.make("opencode")]: {
+          hiddenModels: ["opencode/big-pickle"],
+          modelOrder: [],
+        },
+      },
+    });
+    useLunaDiscussionDraftStore.getState().setProjectId("");
+    useLunaDiscussionDraftStore.getState().resetDraft();
+
+    await using screen = await render(<LunaDiscussionDraftPage />);
+
+    // Switch member-1 provider to OpenCode
+    const providerTrigger = screen.container.querySelector(
+      '[data-luna-discussion-member-provider="member-1"]',
+    ) as HTMLElement | null;
+    expect(providerTrigger).not.toBeNull();
+    await userEvent.click(providerTrigger!);
+
+    const openCodeOption = await vi.waitFor(() => {
+      const candidates = Array.from(document.querySelectorAll('[role="option"]'));
+      const match = candidates.find((el) => el.textContent?.includes("OpenCode"));
+      if (!match) throw new Error("OpenCode option not mounted");
+      return match as HTMLElement;
+    });
+    await userEvent.click(openCodeOption);
+
+    // Selected trigger should show visible default model + sub-provider label (not hidden Big Pickle)
+    const modelTrigger = screen.container.querySelector(
+      '[data-luna-discussion-member-model="member-1"]',
+    ) as HTMLElement | null;
+    expect(modelTrigger?.textContent).toContain("DeepSeek V4 Pro · OpenRouter");
+    expect(modelTrigger?.textContent).not.toContain("Big Pickle");
+
+    // Open model dropdown and verify grouped sub-providers without disabled Big Pickle
+    await userEvent.click(modelTrigger!);
+    await vi.waitFor(() => {
+      const lists = Array.from(document.querySelectorAll('[data-slot="select-list"]'));
+      const popup = lists.find((el) => el.textContent?.includes("OpenRouter"));
+      if (!popup) {
+        throw new Error("OpenCode grouped models not mounted");
+      }
+      expect(popup.textContent).toContain("OpenRouter");
+      expect(popup.textContent).toContain("DeepSeek");
+      expect(popup.textContent).not.toContain("Big Pickle");
+    });
   });
 });

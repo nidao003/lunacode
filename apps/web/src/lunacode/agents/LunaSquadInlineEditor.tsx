@@ -49,6 +49,14 @@ import { cn } from "~/lib/utils";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { DELEGATION_ROLES, buildDelegationProviderCandidates } from "../lunaDelegationDialog.logic";
+import {
+  findLunaModelOption,
+  formatLunaModelDisplayLabel,
+  resolveLunaProviderModels,
+  resolveLunaVisibleDefaultModelSlug,
+  useLunaMergedSettings,
+} from "../lunaModelOptions";
+import { LunaNativeModelOptionList } from "../LunaModelSelectItems";
 
 const CREATE_SQUAD_SESSION_PROMPT =
   "请结合当前项目情况，帮我设计一个多智能体开发团队方案，明确「只读队长 + 开发/测试成员 + 只读审查成员」的名称、职责、模型分配与队长协调指令：\n";
@@ -70,12 +78,14 @@ export function LunaSquadInlineEditor({
 }) {
   const providers =
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
+  const settings = useLunaMergedSettings(environmentId);
   const [renderNowMs] = useState(() => Date.now());
   const candidates = buildDelegationProviderCandidates(providers, renderNowMs, null);
   const templateHints: ReadonlyArray<SquadTemplateProviderHint> = candidates.map((c) => ({
     instanceId: c.provider.instanceId,
     driverKind: c.provider.driver,
-    defaultModelSlug: c.defaultModelSlug,
+    defaultModelSlug:
+      resolveLunaVisibleDefaultModelSlug(c.provider, settings) ?? c.defaultModelSlug,
   }));
 
   const [draft, setDraft] = useState<LunaSquadUpsertInput>(
@@ -271,14 +281,24 @@ export function LunaSquadInlineEditor({
   const resolveProviderMeta = (instanceId?: string, modelSlug?: string) => {
     const cand = candidates.find((c) => c.provider.instanceId === instanceId) ?? null;
     const providerName = cand?.displayName ?? (instanceId || "默认实例");
-    const modelLabel =
-      cand?.provider.models.find((m) => m.slug === modelSlug)?.name ?? (modelSlug || "默认模型");
+    const resolvedModels = resolveLunaProviderModels({
+      provider: cand?.provider,
+      settings,
+      selectedModelSlug: modelSlug,
+    });
+    const matched = findLunaModelOption(resolvedModels.models, modelSlug);
+    const modelLabel = matched ? formatLunaModelDisplayLabel(matched) : modelSlug || "默认模型";
     return `${providerName} · ${modelLabel}`;
   };
 
   const captainProvider =
     candidates.find((c) => c.provider.instanceId === draft.captainProviderInstanceId) ?? null;
-  const captainModels = captainProvider?.provider.models ?? [];
+  const resolvedCaptainModels = resolveLunaProviderModels({
+    provider: captainProvider?.provider,
+    settings,
+    selectedModelSlug: draft.captainModel,
+  });
+  const captainModels = resolvedCaptainModels.models;
   const canRemoveMember = 1 + draft.members.length > MIN_SQUAD_TOTAL_MEMBERS;
   const canAddMember = 1 + draft.members.length < MAX_SQUAD_TOTAL_MEMBERS;
 
@@ -513,13 +533,16 @@ export function LunaSquadInlineEditor({
                     onChange={(e) => {
                       const nextId = e.target.value;
                       const cand = candidates.find((c) => c.provider.instanceId === nextId);
+                      const nextDefaultSlug =
+                        resolveLunaVisibleDefaultModelSlug(cand?.provider, settings) ??
+                        cand?.defaultModelSlug;
                       setDraft((prev) => ({
                         ...prev,
                         ...(nextId
                           ? { captainProviderInstanceId: TrimmedNonEmptyString.make(nextId) }
                           : { captainProviderInstanceId: undefined }),
-                        ...(cand?.defaultModelSlug
-                          ? { captainModel: TrimmedNonEmptyString.make(cand.defaultModelSlug) }
+                        ...(nextDefaultSlug
+                          ? { captainModel: TrimmedNonEmptyString.make(nextDefaultSlug) }
                           : { captainModel: undefined }),
                       }));
                     }}
@@ -550,11 +573,10 @@ export function LunaSquadInlineEditor({
                       className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
                     >
                       <option value="">默认模型</option>
-                      {captainModels.map((m) => (
-                        <option key={m.slug} value={m.slug}>
-                          {m.name}
-                        </option>
-                      ))}
+                      <LunaNativeModelOptionList
+                        groups={resolvedCaptainModels.groups}
+                        hasSubProviders={resolvedCaptainModels.hasSubProviders}
+                      />
                     </select>
                   ) : (
                     <input
@@ -607,7 +629,12 @@ export function LunaSquadInlineEditor({
             const isReadOnly = member.accessMode === "read-only";
             const memberProvider =
               candidates.find((c) => c.provider.instanceId === member.providerInstanceId) ?? null;
-            const memberModels = memberProvider?.provider.models ?? [];
+            const resolvedMemberModels = resolveLunaProviderModels({
+              provider: memberProvider?.provider,
+              settings,
+              selectedModelSlug: member.model,
+            });
+            const memberModels = resolvedMemberModels.models;
 
             return (
               <div
@@ -756,12 +783,15 @@ export function LunaSquadInlineEditor({
                           onChange={(e) => {
                             const nextId = e.target.value;
                             const cand = candidates.find((c) => c.provider.instanceId === nextId);
+                            const nextDefaultSlug =
+                              resolveLunaVisibleDefaultModelSlug(cand?.provider, settings) ??
+                              cand?.defaultModelSlug;
                             updateMember(index, {
                               providerInstanceId: nextId
                                 ? TrimmedNonEmptyString.make(nextId)
                                 : undefined,
-                              model: cand?.defaultModelSlug
-                                ? TrimmedNonEmptyString.make(cand.defaultModelSlug)
+                              model: nextDefaultSlug
+                                ? TrimmedNonEmptyString.make(nextDefaultSlug)
                                 : undefined,
                             });
                           }}
@@ -791,11 +821,10 @@ export function LunaSquadInlineEditor({
                             className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground outline-none focus-visible:border-ring"
                           >
                             <option value="">默认模型</option>
-                            {memberModels.map((m) => (
-                              <option key={m.slug} value={m.slug}>
-                                {m.name}
-                              </option>
-                            ))}
+                            <LunaNativeModelOptionList
+                              groups={resolvedMemberModels.groups}
+                              hasSubProviders={resolvedMemberModels.hasSubProviders}
+                            />
                           </select>
                         ) : (
                           <input

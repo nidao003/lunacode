@@ -34,7 +34,9 @@ import { useEffect, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
+import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
+import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "../../workspaceTitlebar";
 import { useProjects } from "../../state/entities";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -311,7 +313,14 @@ export function LunaTasksPage() {
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background"
     >
       {/* Header toolbar matching Antumi Kanban layout */}
-      <header className="flex flex-wrap items-center gap-3 border-b border-border/70 px-5 py-3">
+      <header
+        data-luna-tasks-header="true"
+        className={cn(
+          "flex min-h-[var(--workspace-topbar-height)] flex-wrap items-center gap-3 border-b border-border/70 py-2.5 pl-(--workspace-gutter-start) pr-(--workspace-gutter-end)",
+          isElectron && "drag-region wco:pr-(--workspace-native-controls-inset)",
+          COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
+        )}
+      >
         <div className="flex items-center gap-2">
           <h1 className="text-base font-semibold text-foreground">任务</h1>
           <Badge size="sm" variant="secondary">
@@ -371,7 +380,7 @@ export function LunaTasksPage() {
           ))}
         </select>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2 [-webkit-app-region:no-drag]">
           <button
             type="button"
             data-luna-tasks-toggle-abandoned="true"

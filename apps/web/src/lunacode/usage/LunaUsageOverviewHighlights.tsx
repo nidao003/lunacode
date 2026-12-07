@@ -1,15 +1,20 @@
 import type { UsageProviderKind } from "@t3tools/contracts";
-import { formatPercent, formatTokens } from "@t3tools/shared/usageFormat";
+import { formatPercent, formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
+import { useState } from "react";
 
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../../components/usage/usageProviders";
+import { useUsage } from "../../state/usage";
 import { LunaDonutChart } from "./LunaDonutChart";
+import { LunaTokenActivityHeatmap } from "./LunaTokenActivityHeatmap";
 import {
   buildProviderDonutSegments,
   buildTokenMixDonutSegments,
   computeOverallCacheHitRate,
   isolateProviderSelection,
 } from "./lunaUsageAnalytics.logic";
+
+const HEATMAP_WINDOW_DAYS = 371;
 
 export function LunaUsageOverviewHighlights({
   merged,
@@ -22,6 +27,12 @@ export function LunaUsageOverviewHighlights({
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly onChangeHiddenProviders: (next: ReadonlyArray<UsageProviderKind>) => void;
 }) {
+  const [anchorMs] = useState(() => Date.now());
+  const heatmapWindow = makeWindow(HEATMAP_WINDOW_DAYS, new Date(anchorMs), "day");
+  const annualUsage = useUsage(heatmapWindow, null, hiddenProviders);
+  const annualMerged = annualUsage.shown?.merged ?? annualUsage.merged;
+  const annualUntilDay = annualUsage.shown?.window.untilDay ?? heatmapWindow.untilDay;
+
   if (merged.totalTokens <= 0 && merged.costUsd <= 0) {
     return null;
   }
@@ -37,25 +48,34 @@ export function LunaUsageOverviewHighlights({
 
   return (
     <section className="flex flex-col gap-4" data-luna-usage-highlights="true">
-      {cacheHitRate !== null ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/50 px-4 py-2.5 text-xs">
-          <div className="flex items-center gap-2">
-            <span className="text-muted-foreground">综合缓存命中率</span>
-            <span
-              className="text-sm font-semibold text-foreground tabular-nums"
-              data-luna-usage-page-cache-hit="true"
-            >
-              {formatPercent(cacheHitRate)}
-            </span>
-          </div>
-          <span className="text-muted-foreground tabular-nums">
-            命中读取 {formatTokens(merged.cachedInputTokens)} / 总输入{" "}
-            {formatTokens(
-              merged.cachedInputTokens + merged.uncachedInputTokens + merged.cacheCreationTokens,
-            )}
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/50 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          {cacheHitRate !== null ? (
+            <>
+              <span className="text-muted-foreground">综合缓存命中率</span>
+              <span
+                className="text-sm font-semibold text-foreground tabular-nums"
+                data-luna-usage-page-cache-hit="true"
+              >
+                {formatPercent(cacheHitRate)}
+              </span>
+              <span className="text-muted-foreground tabular-nums">
+                · 命中读取 {formatTokens(merged.cachedInputTokens)} / 总输入{" "}
+                {formatTokens(
+                  merged.cachedInputTokens +
+                    merged.uncachedInputTokens +
+                    merged.cacheCreationTokens,
+                )}
+              </span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">用量概览</span>
+          )}
         </div>
-      ) : null}
+        <span className="text-2xs text-muted-foreground">
+          {metric === "cost" ? "金额为按模型定价的估算值 · 非账单" : "本地日志汇总 · 估算口径"}
+        </span>
+      </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <LunaDonutChart
@@ -85,6 +105,18 @@ export function LunaUsageOverviewHighlights({
           }
         />
       </div>
+
+      <LunaTokenActivityHeatmap
+        daily={annualMerged.daily}
+        untilDay={annualUntilDay}
+        provider={isolatedProvider ?? "all"}
+        loading={annualUsage.isPartial}
+        title={
+          isolatedProvider
+            ? `${PROVIDER_PRESENTATION[isolatedProvider].label} 53 周 Token 活动`
+            : "53 周 Token 活动"
+        }
+      />
     </section>
   );
 }

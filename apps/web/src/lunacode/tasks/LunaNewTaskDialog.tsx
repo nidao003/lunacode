@@ -22,6 +22,12 @@ import {
 } from "../../components/ui/dialog";
 import { cn } from "~/lib/utils";
 import type { Project } from "../../types";
+import {
+  resolveLunaProviderModels,
+  resolveLunaVisibleDefaultModelSlug,
+  useLunaMergedSettings,
+} from "../lunaModelOptions";
+import { LunaNativeModelOptionList } from "../LunaModelSelectItems";
 
 export interface LunaTaskExecutorOptionProps {
   readonly executor: LunaTaskExecutor;
@@ -42,12 +48,18 @@ export function LunaTaskExecutorSelector({
 }: LunaTaskExecutorOptionProps) {
   const activeSquads = squads.filter((squad) => squad.archivedAt == null);
   const enabledProviders = providers.filter((p) => p.enabled && p.installed);
+  const settings = useLunaMergedSettings();
 
   const selectedMode: "unassigned" | "agent" | "squad" = executor.kind;
   const agentPresetId = executor.kind === "agent" ? (executor.agentPresetId ?? "") : "";
   const providerInstanceId = executor.kind === "agent" ? (executor.providerInstanceId ?? "") : "";
   const model = executor.kind === "agent" ? (executor.model ?? "") : "";
   const activeProvider = enabledProviders.find((p) => p.instanceId === providerInstanceId);
+  const resolvedModels = resolveLunaProviderModels({
+    provider: activeProvider,
+    settings,
+    selectedModelSlug: model,
+  });
 
   const switchMode = (mode: "unassigned" | "agent" | "squad") => {
     if (disableSquadSwitch && (executor.kind === "squad" || mode === "squad")) {
@@ -154,7 +166,9 @@ export function LunaTaskExecutorSelector({
                 const nextId = e.target.value;
                 const provider = enabledProviders.find((p) => p.instanceId === nextId);
                 const firstModel =
-                  provider?.models.find((m) => m.isDefault)?.slug ?? provider?.models[0]?.slug;
+                  resolveLunaVisibleDefaultModelSlug(provider, settings) ??
+                  provider?.models.find((m) => m.isDefault)?.slug ??
+                  provider?.models[0]?.slug;
                 onChange({
                   kind: "agent",
                   ...(agentPresetId ? { agentPresetId } : {}),
@@ -190,11 +204,10 @@ export function LunaTaskExecutorSelector({
               className="h-8 w-full rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground disabled:opacity-50"
             >
               <option value="">默认模型</option>
-              {(activeProvider?.models ?? []).map((m) => (
-                <option key={m.slug} value={m.slug}>
-                  {m.name}
-                </option>
-              ))}
+              <LunaNativeModelOptionList
+                groups={resolvedModels.groups}
+                hasSubProviders={resolvedModels.hasSubProviders}
+              />
             </select>
           </label>
         </div>

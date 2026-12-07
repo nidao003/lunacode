@@ -58,6 +58,14 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildDelegationProviderCandidates } from "../lunaDelegationDialog.logic";
 import {
+  findLunaModelOption,
+  formatLunaModelDisplayLabel,
+  resolveLunaProviderModels,
+  resolveLunaVisibleDefaultModelSlug,
+  useLunaMergedSettings,
+} from "../lunaModelOptions";
+import { LunaBaseUiModelSelectItems } from "../LunaModelSelectItems";
+import {
   activeRequirementPresetKey,
   buildDefaultDraftMembers,
   buildNextAddedMember,
@@ -111,6 +119,7 @@ export function LunaDiscussionDraftPage() {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const environmentId = usePrimaryEnvironmentId();
+  const settings = useLunaMergedSettings(environmentId);
   const [renderNowMs] = useState(() => Date.now());
 
   const agentsQuery = useEnvironmentQuery(
@@ -377,8 +386,12 @@ export function LunaDiscussionDraftPage() {
                       : selectableProviders;
                   const selectedPreset =
                     agents.find((agent) => agent.id === member.agentPresetId) ?? null;
-                  const selectedModel =
-                    selectedProvider?.models.find((m) => m.slug === member.model) ?? null;
+                  const resolvedModels = resolveLunaProviderModels({
+                    provider: selectedProvider,
+                    settings,
+                    selectedModelSlug: member.model,
+                  });
+                  const selectedModel = findLunaModelOption(resolvedModels.models, member.model);
                   const isHost = effectiveHostMemberId === member.id;
                   const otherLabels = effectiveMembers
                     .filter((m) => m.id !== member.id)
@@ -403,7 +416,8 @@ export function LunaDiscussionDraftPage() {
                           const nextId = next === DEFAULT_INSTANCE_SENTINEL || !next ? "" : next;
                           const nextProv = providerOptions.find((p) => p.instanceId === nextId);
                           const nextDefaultModel = nextProv
-                            ? (candidateById.get(nextProv.instanceId)?.defaultModelSlug ??
+                            ? (resolveLunaVisibleDefaultModelSlug(nextProv, settings) ??
+                              candidateById.get(nextProv.instanceId)?.defaultModelSlug ??
                               nextProv.models[0]?.slug ??
                               "")
                             : "";
@@ -514,6 +528,7 @@ export function LunaDiscussionDraftPage() {
                                     providerInstanceId: boundProvider.instanceId,
                                     model:
                                       preset?.model ??
+                                      resolveLunaVisibleDefaultModelSlug(boundProvider, settings) ??
                                       candidateById.get(boundProvider.instanceId)
                                         ?.defaultModelSlug ??
                                       boundProvider.models[0]?.slug ??
@@ -564,7 +579,9 @@ export function LunaDiscussionDraftPage() {
                         >
                           <SelectValue>
                             <span className="truncate font-mono">
-                              {selectedModel?.name ?? (member.model || "默认模型")}
+                              {selectedModel
+                                ? formatLunaModelDisplayLabel(selectedModel)
+                                : member.model || "默认模型"}
                             </span>
                           </SelectValue>
                         </SelectTrigger>
@@ -572,14 +589,13 @@ export function LunaDiscussionDraftPage() {
                           align="start"
                           alignItemWithTrigger={false}
                           matchTriggerWidth={false}
-                          className="max-h-72"
+                          className="max-h-72 min-w-60"
                         >
                           <SelectItem value={DEFAULT_MODEL_SENTINEL}>默认模型</SelectItem>
-                          {(selectedProvider?.models ?? []).map((m) => (
-                            <SelectItem key={m.slug} value={m.slug}>
-                              <span className="font-mono">{m.name}</span>
-                            </SelectItem>
-                          ))}
+                          <LunaBaseUiModelSelectItems
+                            groups={resolvedModels.groups}
+                            hasSubProviders={resolvedModels.hasSubProviders}
+                          />
                         </SelectPopup>
                       </Select>
 
