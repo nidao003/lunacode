@@ -233,7 +233,7 @@ jobs:
     name: Desktop macOS arm64
     needs: [prepare, build_bundle]
     if: needs.prepare.outputs.mac_arm64 == 'true'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
@@ -272,9 +272,10 @@ jobs:
         needs.prepare.result == 'success' &&
         needs.build_bundle.result == 'success' &&
         needs.prepare.outputs.mac_arm64 == 'true' &&
-        needs.desktop_mac_arm64.result == 'cancelled'
+        needs.desktop_mac_arm64.result != 'success' &&
+        needs.desktop_mac_arm64.result != 'skipped'
       }}
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - name: Sparse checkout
@@ -329,7 +330,7 @@ jobs:
         with:
           arch: x64
           version: ${{ needs.prepare.outputs.version }}
-          save_pnpm_store: "true"
+          save_pnpm_store: ${{ needs.prepare.outputs.mac_arm64 != 'true' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
           apple_api_key: ${{ secrets.APPLE_API_KEY }}
@@ -347,7 +348,8 @@ jobs:
         needs.prepare.result == 'success' &&
         needs.build_bundle.result == 'success' &&
         needs.prepare.outputs.mac_x64 == 'true' &&
-        needs.desktop_mac_x64.result == 'cancelled'
+        needs.desktop_mac_x64.result != 'success' &&
+        needs.desktop_mac_x64.result != 'skipped'
       }}
     runs-on: macos-15-intel
     timeout-minutes: 45
@@ -808,7 +810,8 @@ jobs:
         always() &&
         needs.prepare.result == 'success' &&
         needs.prepare.outputs.ios_ipa == 'true' &&
-        needs.mobile_ios_ipa.result == 'cancelled'
+        needs.mobile_ios_ipa.result != 'success' &&
+        needs.mobile_ios_ipa.result != 'skipped'
       }}
     runs-on: macos-15-intel
     timeout-minutes: 120

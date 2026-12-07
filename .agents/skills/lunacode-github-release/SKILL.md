@@ -9,7 +9,7 @@ Trigger and inspect LunaCode's multi-platform cloud build & release workflow ([l
 
 ## 1. When to use & red lines
 
-- **Use for**: Dispatching or checking remote GitHub Actions builds (`ubuntu-24.04` + `macos-15`/`macos-26-intel` with fallback) for Desktop (macOS DMG/ZIP, Linux AppImage/DEB, Windows NSIS EXE), Android Release APK, and iOS unsigned IPA.
+- **Use for**: Dispatching or checking remote GitHub Actions builds (`ubuntu-24.04` + `macos-15-intel`/`macos-26-intel` cross-pool fallback) for Desktop (macOS DMG/ZIP, Linux AppImage/DEB, Windows NSIS EXE), Android Release APK, and iOS unsigned IPA.
 - **For local signed macOS DMG**: Use [lunacode-mac-dmg](../lunacode-mac-dmg/SKILL.md) instead.
 - **Branch guard**: Always dispatch against `lunacode` (or a fork feature branch), **never** `main` (`main` is a read-only upstream mirror per [AGENTS.fork.md](../../../AGENTS.fork.md)).
 - **Remote-first reminder**: GitHub Actions builds commits already pushed to `origin/lunacode`, NOT uncommitted local edits or unpushed commits. If `--inspect` shows unpushed commits or modified tracked files, alert the user before dispatching (and **never** auto-commit or push without explicit user confirmation).
