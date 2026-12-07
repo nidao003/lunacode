@@ -70,10 +70,10 @@ function ConfiguredConnectOnboardingRouteScreen() {
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
       <AppBar
-        title={gt("Set up {product}", { product: LUNACODE_CONNECT_NAME })}
+        title={gt`Set up ${{ product: LUNACODE_CONNECT_NAME }}`}
         onClose={handleClose}
         refresh={{
-          accessibilityLabel: gt("Refresh environments"),
+          accessibilityLabel: gt`Refresh environments`,
           disabled: isRefreshing,
           onPress: handleRefresh,
         }}
@@ -103,9 +103,7 @@ function ConfiguredConnectOnboardingRouteScreen() {
           <View collapsable={false} className="rounded-[24px] bg-grouped-card p-5">
             <Text className="text-sm leading-normal text-foreground-muted">
               {rebrandTextToLunaCode(
-                gt("Sign in to your T3 account to set up {product}.", {
-                  product: LUNACODE_CONNECT_NAME,
-                }),
+                gt`Sign in to your T3 account to set up ${{ product: LUNACODE_CONNECT_NAME }}.`,
               )}
             </Text>
           </View>
@@ -118,16 +116,14 @@ function ConfiguredConnectOnboardingRouteScreen() {
             </View>
             <Text className="px-2 text-sm leading-normal text-foreground-muted">
               {rebrandTextToLunaCode(
-                gt(
-                  "Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.",
-                ),
+                gt`Helps the T3 Code team fix connection problems. Traces hold timings, error types, an ID for this app session, and the app version, never your threads, prompts, or code. You can change this in Settings > About T3 Code > Diagnostics.`,
               )}
             </Text>
           </View>
         ) : null}
 
         {userId ? (
-          <Button label={gt("Don't show this again")} tone="text" onPress={handleDontShowAgain} />
+          <Button label={gt`Don't show this again`} tone="text" onPress={handleDontShowAgain} />
         ) : null}
       </ScrollView>
     </View>

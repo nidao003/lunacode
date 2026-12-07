@@ -144,8 +144,8 @@ function ApproveAgentSurfaceBody({
   if (environmentId === null || transport === null) {
     return (
       <Message
-        title={gt("This sign-in link is incomplete")}
-        description={gt("Close this page and start the sign-in again from your agent.")}
+        title={gt`This sign-in link is incomplete`}
+        description={gt`Close this page and start the sign-in again from your agent.`}
       />
     );
   }
@@ -153,8 +153,8 @@ function ApproveAgentSurfaceBody({
   if (framed) {
     return (
       <Message
-        title={gt("Open this page in its own window")}
-        description={gt("For your safety, agent sign-ins cannot be approved inside another site.")}
+        title={gt`Open this page in its own window`}
+        description={gt`For your safety, agent sign-ins cannot be approved inside another site.`}
       />
     );
   }
@@ -162,9 +162,9 @@ function ApproveAgentSurfaceBody({
   if (loadFailed) {
     return (
       <Message
-        title={gt("Could not load sign-in")}
+        title={gt`Could not load sign-in`}
         description={rebrandTextToLunaCode(
-          gt("T3 Connect sign-in did not load. Check your connection, then try again."),
+          gt`T3 Connect sign-in did not load. Check your connection, then try again.`,
         )}
       >
         <div className="mt-6">
@@ -180,9 +180,9 @@ function ApproveAgentSurfaceBody({
     return (
       <StandalonePage>
         <StandalonePageHeader
-          context={gt("Agent sign-in")}
-          title={rebrandTextToLunaCode(gt("Connecting to T3 Connect"))}
-          description={gt("One moment while your account loads.")}
+          context={gt`Agent sign-in`}
+          title={rebrandTextToLunaCode(gt`Connecting to T3 Connect`)}
+          description={gt`One moment while your account loads.`}
         />
         <Spinner className="mt-6" size="lg" tone="muted" />
       </StandalonePage>
@@ -192,9 +192,9 @@ function ApproveAgentSurfaceBody({
   if (!isSignedIn) {
     return (
       <Message
-        title={gt("Sign in to approve")}
+        title={gt`Sign in to approve`}
         description={rebrandTextToLunaCode(
-          gt("Sign in to T3 Connect with the account this environment is linked to."),
+          gt`Sign in to T3 Connect with the account this environment is linked to.`,
         )}
       >
         <div className="mt-6">
@@ -248,7 +248,7 @@ function Message({
   const gt = useGT();
   return (
     <StandalonePage>
-      <StandalonePageHeader context={gt("Agent sign-in")} title={title} description={description} />
+      <StandalonePageHeader context={gt`Agent sign-in`} title={title} description={description} />
       {children}
     </StandalonePage>
   );

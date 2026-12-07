@@ -1,69 +1,75 @@
-import {
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type ProviderRequestKind,
-} from "@t3tools/contracts";
-import { msg, type useMessages } from "gt-react";
+import { type ProviderApprovalDecision, type ProviderRequestKind } from "@t3tools/contracts";
+import { msg, type Msg, type useMessages } from "gt-react";
 
 type MessageResolver = ReturnType<typeof useMessages>;
 
+export interface LunaApprovalOption {
+  readonly decision: ProviderApprovalDecision;
+  readonly label: string | Msg;
+  readonly warning?: string | undefined;
+}
+
 export const APPROVAL_KIND_META = {
   command: {
-    label: msg("Command approval"),
-    detailLabel: msg("Command", { $context: "noun, shell command awaiting approval" }),
+    label: msg`Command approval`,
+    detailLabel: msg({ context: "noun, shell command awaiting approval" })`Command`,
   },
   "file-change": {
-    label: msg("File change approval"),
-    detailLabel: msg("File change"),
+    label: msg`File change approval`,
+    detailLabel: msg`File change`,
   },
   "file-read": {
-    label: msg("File read approval"),
-    detailLabel: msg("File to read"),
+    label: msg`File read approval`,
+    detailLabel: msg`File to read`,
   },
   permission: {
-    label: msg("App permission approval"),
-    detailLabel: msg("Permission request"),
+    label: msg`App permission approval`,
+    detailLabel: msg`Permission request`,
   },
   "mcp-elicitation": {
-    label: msg("App access approval"),
-    detailLabel: msg("App access request"),
+    label: msg`App access approval`,
+    detailLabel: msg`App access request`,
   },
-} satisfies Record<ProviderRequestKind, { label: string; detailLabel: string }>;
+} satisfies Record<
+  ProviderRequestKind,
+  { readonly label: string | Msg; readonly detailLabel: string | Msg }
+>;
 
-export const DEFAULT_APPROVAL_OPTIONS = [
+export const DEFAULT_APPROVAL_OPTIONS: ReadonlyArray<LunaApprovalOption> = [
   {
     decision: "cancel",
-    label: msg("Cancel", { $context: "verb, response to an approval request" }),
+    label: msg({ context: "verb, response to an approval request" })`Cancel`,
   },
   {
     decision: "decline",
-    label: msg("Decline", { $context: "verb, response to an approval request" }),
+    label: msg({ context: "verb, response to an approval request" })`Decline`,
   },
-  { decision: "acceptForSession", label: msg("Always allow this session") },
+  { decision: "acceptForSession", label: msg`Always allow this session` },
   {
     decision: "accept",
-    label: msg("Approve", { $context: "verb, response to an approval request" }),
+    label: msg({ context: "verb, response to an approval request" })`Approve`,
   },
-] satisfies ReadonlyArray<ProviderApprovalOption>;
+];
 
-const KNOWN_PROVIDER_APPROVAL_LABELS: Record<string, string> = {
-  "Allow once": msg("Allow once"),
-  "Allow for this thread": msg("Allow for this thread"),
-  "Allow for this session": msg("Allow for this session"),
-  "Always allow this session": msg("Always allow this session"),
-  "Always allow": msg("Always allow"),
-  "Allow all edits this session": msg("Allow all edits this session"),
-  Approve: msg("Approve", { $context: "verb, response to an approval request" }),
-  Deny: msg("Deny", { $context: "verb, response to an approval request" }),
-  Decline: msg("Decline", { $context: "verb, response to an approval request" }),
-  Cancel: msg("Cancel", { $context: "verb, response to an approval request" }),
+const KNOWN_PROVIDER_APPROVAL_LABELS: Record<string, string | Msg> = {
+  "Allow once": msg`Allow once`,
+  "Allow for this thread": msg`Allow for this thread`,
+  "Allow for this session": msg`Allow for this session`,
+  "Always allow this session": msg`Always allow this session`,
+  "Always allow": msg`Always allow`,
+  "Allow all edits this session": msg`Allow all edits this session`,
+  Approve: msg({ context: "verb, response to an approval request" })`Approve`,
+  Deny: msg({ context: "verb, response to an approval request" })`Deny`,
+  Decline: msg({ context: "verb, response to an approval request" })`Decline`,
+  Cancel: msg({ context: "verb, response to an approval request" })`Cancel`,
 };
 
 export function resolveApprovalOptionLabel(
-  label: string,
+  label: string | Msg,
   isBuiltInDefault: boolean,
   resolve: MessageResolver,
 ): string {
+  if (typeof label !== "string") return resolve(label);
   if (isBuiltInDefault) return resolve(label);
   const known = Object.hasOwn(KNOWN_PROVIDER_APPROVAL_LABELS, label)
     ? KNOWN_PROVIDER_APPROVAL_LABELS[label]
@@ -79,9 +85,9 @@ const DECISION_DISPLAY_ORDER: Record<ProviderApprovalDecision, number> = {
   cancel: 4,
 };
 
-export function orderApprovalOptionsForBanner(
-  options: ReadonlyArray<ProviderApprovalOption>,
-): ReadonlyArray<ProviderApprovalOption> {
+export function orderApprovalOptionsForBanner<
+  T extends { readonly decision: ProviderApprovalDecision },
+>(options: ReadonlyArray<T>): ReadonlyArray<T> {
   return [...options].sort(
     (left, right) => DECISION_DISPLAY_ORDER[left.decision] - DECISION_DISPLAY_ORDER[right.decision],
   );

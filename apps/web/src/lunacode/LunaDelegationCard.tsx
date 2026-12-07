@@ -87,7 +87,7 @@ export function LunaDelegationCard(props: {
 
   const remote = props.item.remoteChild ?? agent?.remoteChild;
   const title = formatSubagentDisplayTitle(
-    childThread?.title ?? agent?.title ?? props.item.title ?? gt("Subagent"),
+    childThread?.title ?? agent?.title ?? props.item.title ?? gt`Subagent`,
   );
   const remoteOpener = useLinkedThreadOpener(props.parentRef, remote, title);
   const trigger = useSideThreadTrigger();
@@ -158,7 +158,7 @@ export function LunaDelegationCard(props: {
     });
     setStopping(false);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt("Could not stop subagent") });
+      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
     }
   };
 
@@ -182,9 +182,7 @@ export function LunaDelegationCard(props: {
           <span className="inline-flex min-w-0 items-center gap-1.5 text-3xs font-medium text-muted-foreground">
             <GitForkIcon aria-hidden="true" className="size-3 shrink-0" />
             <span className="truncate">
-              {remote !== undefined
-                ? gt("on {environment}", { environment: remote.label })
-                : "委派子代理"}
+              {remote !== undefined ? gt`on ${remote.label}` : "委派子代理"}
             </span>
           </span>
           <Badge size="sm" variant={badge.variant}>
@@ -284,10 +282,7 @@ export function LunaDelegationCard(props: {
           </span>
           <div className="flex items-center gap-3">
             {open !== null ? (
-              <InlineButton
-                aria-label={gt("Open {title}", { title })}
-                {...trigger(open, { panel })}
-              >
+              <InlineButton aria-label={gt`Open ${title}`} {...trigger(open, { panel })}>
                 打开对话
               </InlineButton>
             ) : null}
@@ -302,7 +297,7 @@ export function LunaDelegationCard(props: {
               <InlineButton
                 tone="destructive"
                 disabled={stopping}
-                aria-label={gt("Stop subagent {threadTitle}", { threadTitle: title })}
+                aria-label={gt`Stop subagent ${title}`}
                 onClick={() => void handleStop()}
               >
                 {stopping ? (

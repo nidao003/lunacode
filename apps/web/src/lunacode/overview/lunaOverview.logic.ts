@@ -7,17 +7,17 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import {
   hasUnseenCompletion,
-  resolveSidebarThreadStatus,
-  resolveThreadLastVisitedAt,
-  type SidebarThreadStatus,
-} from "../../components/Sidebar.logic";
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadLastVisitedAt } from "../../components/Sidebar.logic";
 
 export interface OverviewThreadItem {
   readonly thread: EnvironmentThreadShell;
   readonly threadRef: ScopedThreadRef;
   readonly threadKey: string;
   readonly projectName: string;
-  readonly status: SidebarThreadStatus;
+  readonly status: ThreadListStatus;
 }
 
 export interface OverviewThreadsClassification {
@@ -83,7 +83,7 @@ export function classifyOverviewThreads(
       thread.lastVisitedAt,
       localLastVisitedByThreadKey?.[threadKey] ?? localLastVisitedByThreadKey?.[thread.id],
     );
-    const status = resolveSidebarThreadStatus(thread);
+    const status = resolveThreadListStatus({ ...thread, pendingGuestMessageCount: 0 });
     const projectName =
       projectMap.get(`${thread.environmentId}:${thread.projectId}`) ?? "未关联项目";
 

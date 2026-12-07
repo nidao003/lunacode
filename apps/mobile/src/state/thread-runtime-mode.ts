@@ -90,13 +90,10 @@ export function selectThreadRuntimeMode(
     } else if (!isAtomCommandInterrupted(result)) {
       releaseComposerDraftRuntimeMode(threadKey, value);
       const error = squashAtomCommandFailure(result);
+      const detail = errorDisplayMessage(error, m) ?? m(msg("Try again."));
       Dialog.alert(
         m(msg("Could not apply permission mode")),
-        m(
-          msg("This permission mode was not saved. {detail}", {
-            detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")),
-          }),
-        ),
+        m(msg`This permission mode was not saved. ${detail}`),
       );
     }
   });

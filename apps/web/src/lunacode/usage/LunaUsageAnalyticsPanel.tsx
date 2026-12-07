@@ -189,7 +189,7 @@ export function LunaUsageAnalyticsPanel({
               variant="outline"
               disabled={isRefreshing}
               onClick={handleRefresh}
-              aria-label={gt("Refresh usage")}
+              aria-label={gt`Refresh usage`}
             >
               <RefreshIcon size="sm" refreshing={isRefreshing} />
               <span>刷新</span>

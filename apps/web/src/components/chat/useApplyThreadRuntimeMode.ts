@@ -82,15 +82,12 @@ export function useApplyThreadRuntimeMode() {
     } else if (!isAtomCommandInterrupted(result)) {
       useComposerDraftStore.getState().releaseRuntimeMode(target, mode);
       const error = squashAtomCommandFailure(result);
+      const detail = thrownErrorMessage(error, m) ?? m(msg`Try again.`);
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: m(msg("Could not apply permission mode")),
-          description: m(
-            msg("This permission mode was not saved. {detail}", {
-              detail: thrownErrorMessage(error, m) ?? m(msg("Try again.")),
-            }),
-          ),
+          title: m(msg`Could not apply permission mode`),
+          description: m(msg`This permission mode was not saved. ${detail}`),
         }),
       );
     }

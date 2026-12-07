@@ -18,16 +18,21 @@ describe("LunaManagedAuthShell", () => {
   it("loads environments and mobile devices via appAtomRegistry and applies zh translations inside dialogs", async () => {
     await using _cleanup = {
       [Symbol.asyncDispose]: async () => {
-        const [{ closeLunaAccountDialog }, { deactivateManagedRelayAuthentication }, i18nRuntime] =
-          await Promise.all([
-            import("./cloudAuth"),
-            import("../cloud/managedAuth"),
-            import("../i18n/runtime"),
-          ]);
+        const [
+          { closeLunaAccountDialog },
+          { deactivateManagedRelayAuthentication },
+          { updateClientSettings },
+          i18nRuntime,
+        ] = await Promise.all([
+          import("./cloudAuth"),
+          import("../cloud/managedAuth"),
+          import("../hooks/useSettings"),
+          import("../i18n/runtime"),
+        ]);
         closeLunaAccountDialog();
         deactivateManagedRelayAuthentication();
         window.localStorage.removeItem(STORAGE_KEY);
-        i18nRuntime.persistGTLocale("en");
+        await updateClientSettings({ language: "en" });
         await i18nRuntime.whenLocaleReady();
         vi.unstubAllGlobals();
         vi.unstubAllEnvs();
@@ -104,15 +109,20 @@ describe("LunaManagedAuthShell", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const [{ default: LunaManagedAuthShell }, { openLunaAccountDialog }, i18nRuntime] =
-      await Promise.all([
-        import("./LunaManagedAuthShell"),
-        import("./cloudAuth"),
-        import("../i18n/runtime"),
-      ]);
+    const [
+      { default: LunaManagedAuthShell },
+      { openLunaAccountDialog },
+      { updateClientSettings },
+      i18nRuntime,
+    ] = await Promise.all([
+      import("./LunaManagedAuthShell"),
+      import("./cloudAuth"),
+      import("../hooks/useSettings"),
+      import("../i18n/runtime"),
+    ]);
 
     i18nRuntime.startI18n();
-    i18nRuntime.persistGTLocale("zh");
+    await updateClientSettings({ language: "zh" });
     await i18nRuntime.whenLocaleReady();
 
     await using screen = await render(

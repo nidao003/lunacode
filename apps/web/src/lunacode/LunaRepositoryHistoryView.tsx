@@ -46,7 +46,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { cn } from "~/lib/utils";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
 
 const HISTORY_PAGE_SIZE = 50;

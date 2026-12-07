@@ -1,5 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
+import { environmentIdsKey } from "@t3tools/client-runtime/state/usage";
 import * as Cause from "effect/Cause";
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
@@ -10,13 +10,7 @@ const state = vi.hoisted(() => ({
   refresh: (_environmentId: string): Promise<RefreshResult> => {
     throw new Error("refresh not set up");
   },
-  inputs: [] as Array<
-    | {
-        readonly limitsOnly?: boolean;
-        readonly manualUsageRefresh?: boolean;
-      }
-    | undefined
-  >,
+  fresh: [] as Array<boolean | undefined>,
 }));
 vi.mock("../../state/server", async () => {
   const Effect = await import("effect/Effect");
@@ -28,13 +22,11 @@ vi.mock("../../state/server", async () => {
           _registry: unknown,
           input: {
             readonly environmentId: string;
-            readonly input?: {
-              readonly limitsOnly?: boolean;
-              readonly manualUsageRefresh?: boolean;
-            };
+            readonly input?: { readonly limitsOnly?: boolean; readonly fresh?: boolean };
           },
         ) => {
-          state.inputs.push(input.input);
+          expect(input.input?.limitsOnly).toBe(true);
+          state.fresh.push(input.input?.fresh);
           return Effect.promise(() => state.refresh(input.environmentId)).pipe(
             Effect.flatMap((result) =>
               result._tag === "Failure" ? Effect.failCause(result.cause) : Effect.void,
@@ -46,18 +38,13 @@ vi.mock("../../state/server", async () => {
   };
 });
 
-import {
-  environmentIdsKey,
-  limitsRefreshFailuresAtom,
-  refreshEnvironmentLimits,
-} from "./usageLimitsRefresh";
+import { limitsRefreshFailuresAtom, refreshEnvironmentLimits } from "./usageLimitsRefresh";
 
 const success: RefreshResult = AsyncResult.success(undefined);
 const failure: RefreshResult = AsyncResult.failure(Cause.fail("offline"));
 
 function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
   state.refresh = refresh;
-  state.inputs = [];
   const registry = AtomRegistry.make();
   return {
     registry,
@@ -68,49 +55,6 @@ function setup(refresh: (environmentId: string) => Promise<RefreshResult>) {
     },
   };
 }
-
-it("keeps a newer environment failure when an older refresh finishes", async () => {
-  const a = EnvironmentId.make("mobile-limits-a");
-  const b = EnvironmentId.make("mobile-limits-b");
-  const pending = Promise.withResolvers<RefreshResult>();
-  const { registry, failures } = setup((environmentId) =>
-    environmentId === a ? pending.promise : Promise.resolve(failure),
-  );
-  failures([a, b]);
-  const first = refreshEnvironmentLimits(registry, a);
-  await refreshEnvironmentLimits(registry, b, { automatic: true });
-  expect(failures([a, b])).toEqual([b]);
-  pending.resolve(success);
-  await first;
-  expect(failures([a, b])).toEqual([b]);
-});
-
-it("does not let an older refresh clear a newer failure for the same environment", async () => {
-  const a = EnvironmentId.make("mobile-limits-race-a");
-  const b = EnvironmentId.make("mobile-limits-race-b");
-  const aFirst = Promise.withResolvers<RefreshResult>();
-  const bFirst = Promise.withResolvers<RefreshResult>();
-  let aCalls = 0;
-  const { registry, failures } = setup((environmentId) =>
-    environmentId === b
-      ? bFirst.promise
-      : ++aCalls === 1
-        ? aFirst.promise
-        : Promise.resolve(failure),
-  );
-  failures([a, b]);
-  const older = Promise.all([
-    refreshEnvironmentLimits(registry, a, { automatic: true }),
-    refreshEnvironmentLimits(registry, b, { automatic: true }),
-  ]);
-  aFirst.resolve(success);
-  await refreshUsageLimits(a, () => aFirst.promise);
-  await refreshEnvironmentLimits(registry, a);
-  expect(failures([a])).toEqual([a]);
-  bFirst.resolve(success);
-  await older;
-  expect(failures([a, b])).toEqual([a]);
-});
 
 it("skips an automatic refresh inside the throttle window without touching the outcome", async () => {
   const a = EnvironmentId.make("mobile-limits-throttle");
@@ -123,14 +67,6 @@ it("skips an automatic refresh inside the throttle window without touching the o
   expect(failures([a])).toEqual([a]);
   await refreshEnvironmentLimits(registry, a);
   expect(failures([a])).toEqual([]);
-  expect(state.inputs).toEqual([{ manualUsageRefresh: true }, { manualUsageRefresh: true }]);
-});
-
-it("passes limitsOnly for automatic refreshes and manualUsageRefresh for manual refreshes", async () => {
-  const a = EnvironmentId.make("mobile-limits-mode-auto");
-  const b = EnvironmentId.make("mobile-limits-mode-manual");
-  setup(() => Promise.resolve(success));
-  await refreshEnvironmentLimits(AtomRegistry.make(), a, { automatic: true });
-  await refreshEnvironmentLimits(AtomRegistry.make(), b);
-  expect(state.inputs).toEqual([{ limitsOnly: true }, { manualUsageRefresh: true }]);
+  // Only the user's refreshes reached the server, and each asked providers to read again.
+  expect(state.fresh).toEqual([true, true]);
 });

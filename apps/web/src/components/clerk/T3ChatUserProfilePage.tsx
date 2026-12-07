@@ -70,10 +70,7 @@ export function T3ChatUserProfilePage() {
     <ClerkUserProfilePage
       title={LUNACODE_CHAT_NAME}
       description={rebrandTextToLunaCode(
-        gt(
-          "Link a paid T3 Chat account for more T3 Connect tunnels: up to {pro} with Pro, {premier} with Premier.",
-          { pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro, premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier },
-        ),
+        gt`Link a paid T3 Chat account for more T3 Connect tunnels: up to ${{ pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro }} with Pro, ${{ premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier }} with Premier.`,
       )}
       action={
         <ClerkUserProfileRefreshButton
@@ -100,7 +97,7 @@ export function T3ChatUserProfilePage() {
             <div className="flex items-start gap-4">
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-sm leading-4.5 font-medium text-foreground">
-                  {link ? link.email : gt("Not linked")}
+                  {link ? link.email : gt`Not linked`}
                 </h3>
                 <p className="mt-1 text-xs leading-4.5 text-muted-foreground">
                   {link ? (
@@ -119,7 +116,7 @@ export function T3ChatUserProfilePage() {
                       , then select Refresh.
                     </T>
                   ) : (
-                    gt("You confirm the link on t3.chat.")
+                    gt`You confirm the link on t3.chat.`
                   )}
                 </p>
               </div>
@@ -130,11 +127,11 @@ export function T3ChatUserProfilePage() {
                   disabled={pending !== null}
                   onClick={() => void handleUnlink()}
                 >
-                  {pending === "unlink" ? gt("Unlinking…") : gt("Unlink")}
+                  {pending === "unlink" ? gt`Unlinking…` : gt`Unlink`}
                 </Button>
               ) : (
                 <Button size="sm" disabled={pending !== null} onClick={() => void handleLink()}>
-                  {pending === "link" ? gt("Opening…") : gt("Link T3 Chat")}
+                  {pending === "link" ? gt`Opening…` : gt`Link T3 Chat`}
                 </Button>
               )}
             </div>

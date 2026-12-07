@@ -90,9 +90,7 @@ function LunaThreadDelegationRow(props: {
     childThread ? scopeProjectRef(environmentId, childThread.projectId) : null,
   );
 
-  const title = formatSubagentDisplayTitle(
-    childThread?.title ?? props.agent.title ?? gt("Subagent"),
-  );
+  const title = formatSubagentDisplayTitle(childThread?.title ?? props.agent.title ?? gt`Subagent`);
   const remoteOpener = useLinkedThreadOpener(props.parentRef, props.agent.remoteChild, title);
   const openLocal =
     childRef !== null
@@ -163,7 +161,7 @@ function LunaThreadDelegationRow(props: {
     });
     setStopping(false);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt("Could not stop subagent") });
+      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
     }
   };
 
@@ -279,10 +277,7 @@ function LunaThreadDelegationRow(props: {
           </span>
           <div className="flex items-center gap-2.5">
             {open !== null ? (
-              <InlineButton
-                aria-label={gt("Open {title}", { title })}
-                {...trigger(open, { panel })}
-              >
+              <InlineButton aria-label={gt`Open ${title}`} {...trigger(open, { panel })}>
                 打开
               </InlineButton>
             ) : null}
@@ -297,7 +292,7 @@ function LunaThreadDelegationRow(props: {
               <InlineButton
                 tone="destructive"
                 disabled={stopping}
-                aria-label={gt("Stop subagent {threadTitle}", { threadTitle: title })}
+                aria-label={gt`Stop subagent ${title}`}
                 onClick={() => void handleStop()}
               >
                 {stopping ? (

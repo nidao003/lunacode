@@ -1,4 +1,4 @@
-import type { SidebarThreadStatus } from "../components/Sidebar.logic";
+import type { ThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 
 export type SidebarStatusRingVariant =
   | "working"
@@ -23,7 +23,7 @@ export interface SidebarStatusRingState {
 }
 
 export function resolveSidebarStatusRing(input: {
-  readonly status: SidebarThreadStatus;
+  readonly status: ThreadListStatus;
   readonly isUnread: boolean;
   readonly isWoke: boolean;
 }): SidebarStatusRingState {

@@ -56,8 +56,8 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
 
 - **上下文与缓存状态条 / 透视面板 / 均速徽章（`LUNA-003`, `LUNA-004`）：**
   - 纯本地 usage 数据零额外 Token 开销，实时显示上下文占比、提醒阈值、缓存命中率、TTL 倒计时与回复速度（`tok/s`），点击弹出详细透视面板（容量构成、缓存归因、折算 API 费用、轮次统计）。
-- **结构化 `/compact` 与确定性接力（`LUNA-005`）：**
-  - 结构化压缩模板默认关闭（按需开启）；支持「一键摘要接力开新会话」，完全通过本地对话状态生成新窗口草稿，不偷调模型。
+- **结构化 `/compact`、自动压缩与确定性接力（`LUNA-005`, `LUNA-032`）：**
+  - 结构化压缩模板默认关闭（按需开启）；支持声明 `/compact` 的多 Provider 在 Turn 边界按「占比 % + 绝对上限 K tokens」双阈值自动触发原生压缩（全局默认 + 按 CLI 驱动独立覆盖），并配备最小有效降幅校验、连续次数熔断与 0 Token 确定性结构化新窗接力。
 - **授权确认单卡收敛与全仓库只读 Git 历史（`LUNA-018`, `LUNA-016`）：**
   - 恢复输入框顶部醒目的单卡授权确认栏并中文化常见审批选项，避免时间线与输入框双卡重叠。
   - 在 Web Diff 面板与移动端 Git 概览弹窗新增仓库级提交历史分页浏览与提交详情查看（仅只读查询）。
@@ -69,6 +69,10 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
   - 在完整兼容上游编程式 `.ts` / `.js` 工作流的基础上，新增声明式 `*.flow.json`（`FlowSpec` v1）执行引擎，支持 DAG 并行扇出/扇入、有界 `isLoop` + `maxHops` 人工审批熔断、零 Token `precheck` 门槛、`<untrusted_event_data>` 隔离及同项目并发 `root` 写冲突校验。
   - 内置 8 套精选工作流模板（首次启动通过 `.lunacode-flow-presets.json` 单次自动预置 `bug-repro-fix`、`pr-dual-review`、`ci-doctor-autofix`、`docs-drift-sync`、`release-notes-prep`、`daily-repo-standup` 共 6 套 `manual` 案例，另提供 `issue-triage` 与 `feature-plan-ship` 按需导入）。
   - 提供 `workflows.start` RPC 与对话内 `t3_flow_*` MCP 工具（支持多版本流迭代），并在 Web / Desktop 提供交互式 DAG 画布编排与实时运行流视图，在 Mobile 同步提供竖向阶段 DAG 编排与一键案例导入。
+- **跨端协作工作台、用量洞察与细节打磨（`LUNA-022`–`LUNA-033`）：**
+  - **配额守卫与 Antumi 交互（`LUNA-022`–`LUNA-024`）：** 基于本地缓存配额阻断向耗尽实例委派；新增发送方式切换卡、工作轨与委派扇出拓扑图。
+  - **总览 / 智能体小队 / 看板 / 只读群聊（`LUNA-025`, `LUNA-026`, `LUNA-028`, `LUNA-029`）：** 提供 `/overview` 总览中心、`<stateDir>/lunacode/` 静态 `.md` 角色档案与团队小队（`/agents`）、带依赖守卫与重做历史的 `/tasks` 看板，以及严格只读的 `/discussions` 多智能体群聊（零改动 `statev2.sqlite`）。
+  - **用量洞察与系统兼容修复（`LUNA-027`, `LUNA-030`, `LUNA-031`, `LUNA-033`）：** 双 Donut 与 53 周三态热力图及分 Provider Bento 视图（`LUNA-027`）；运行中与 Steer 权限模式实时热更新（`LUNA-031`）；Windows JetBrains `*64.exe` 直启修复（`LUNA-030`）；Windows 11 WCO 标题栏边距与全站已开启模型提供方分组筛选（`LUNA-033`）。
 
 ---
 

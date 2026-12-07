@@ -37,13 +37,14 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | **客户端后台地址配置**   | 构建期写死中继域名                                  | **公开版本零硬编码私人域名**：在 Desktop / Web / Mobile 界面内置运行时后台地址切换卡片，用户输入自己的 HTTPS 服务地址即可使用                                                                                                                    |
 | **公网访问与局域网回切** | Relay 或手动配置                                    | 公网走 `t3_relay` 隧道，回到同一局域网自动通过 `ROUTE_KIND_RANK` 切回直连；支持 macOS `.local` mDNS 自动广播与自定义局域网域名切换                                                                                                               |
 | **上下文与缓存透视**     | 基础上下文指示                                      | 全端零额外 Token 消耗状态栏（上下文容量、提醒阈值、缓存命中率、TTL 倒计时、`tok/s` 输出速度）+ 交互式上下文/缓存透视弹窗                                                                                                                         |
-| **会话压缩与接力**       | 原生 `/compact`                                     | 可选结构化 `/compact` 模板（默认关闭）+ 确定性零 LLM 调用「摘要接力开新会话」                                                                                                                                                                    |
+| **会话压缩与接力**       | 原生 `/compact`                                     | 可选结构化 `/compact` 模板（默认关闭）、支持全局与按 CLI 驱动独立配置的 Turn 边界自动压缩（`% + K tokens` 双阈值与低收益熔断）及零 LLM 确定性结构化接力（`LUNA-005`, `LUNA-032`）                                                                |
 | **授权审批与 Git 历史**  | 审批混入工作日志或易双卡重复                        | 输入框顶部醒目单卡授权确认（直接展开允许/本会话允许/拒绝/取消与中文化操作按钮）+ Web/Mobile 全仓库只读 Git 提交历史分页与提交详情查看                                                                                                            |
-| **可视化工作流编排**     | 编程式 `.ts` / `.js` 工作流定义                     | 声明式 `*.flow.json` DAG 画布（桌面/Web）与竖向阶段编排（Mobile，`LUNA-020`），内置 8 套精选模板（6 套首次自动预置 `manual` 案例）、零 Token `precheck`、有界循环人工熔断、`workflows.start` RPC 与 `t3_flow_*` MCP 工具                         |
+| **多 Agent 协作与看板**  | 编程式 `.ts`/`.js` 工作流与原生委派                 | 声明式 `*.flow.json` DAG 画布工作流（`LUNA-020`）、配额守卫与扇出拓扑（`LUNA-022`, `LUNA-024`）、`/overview` 总览（`LUNA-025`）、`/agents` 角色档案与团队小队（`LUNA-026`）、`/tasks` 看板（`LUNA-028`）及 `/discussions` 只读群聊（`LUNA-029`） |
+| **用量洞察与跨端细节**   | 基础用量页与标准输入框                              | 双 Donut 与 53 周三态热力图 + 分 Provider Bento（`LUNA-027`）、Antumi 发送卡与工作轨（`LUNA-023`）、已开启模型按提供方分组筛选（`LUNA-033`）、运行中权限热更新（`LUNA-031`）及 Windows JetBrains `*64.exe` 直启修复（`LUNA-030`）                |
 | **多账号与订阅合规**     | 配额聚合展示                                        | 严格遵守官方 ToS（零流量劫持/零私钥抓取/零自动轮询号池），提供手动隔离多账号向导、分账号配额拆解与订阅档位徽章、Kimi Code 合规配额读取、Antigravity 手动刷新与 `CgBI`/媒体坏图防毒与自动会话重建                                                 |
 | **更新渠道与多平台发布** | `pingdotgg/t3code` Releases                         | 切换至 `nidao003/lunacode` GitHub Releases，并由 GitHub Actions 自动产出全端安装包及 `linux/amd64` / `linux/arm64` 多架构 Docker Hub 镜像                                                                                                        |
 
-### 已实现二开能力详述（`LUNA-001`–`LUNA-020`）
+### 已实现二开能力详述（`LUNA-001`–`LUNA-033`，已同步上游 `v0.1.14`）
 
 完整清单与冲突策略见 [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) 及 [LunaCode 完整指南](./docs/lunacode.zh-CN.md)：
 
@@ -55,17 +56,18 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
    - 无需 Cloudflare、无需 PostgreSQL、无需 Redis，单容器 Node 22 + SQLite 搞定账号认证、OAuth2、Relay 控制面、`"t3_relay"` 二进制 WS 隧道、Webhook 离线暂存重放、APNs/FCM/Expo 推送、WebSPA 托管和 `/admin` 超级管理后台。
    - 同时支持**单域名路径模式**（`https://你的域名:端口/t/<slug>/`，仅需单个证书）与**通配符泛域名模式**（`https://env-<16hex>.你的域名:端口/`，完整解锁访客链接、MCP OAuth 与跨网关联环境 PeerLinks）。
    - Desktop / Web / Mobile 内置运行时**后台登录与中继服务地址**切换器，公开产物不内置任何私人域名，切服自动清理旧会话并同步 Electron 跨域白名单。
-4. **上下文状态栏、缓存透视面板与确定性接力（`LUNA-003`, `LUNA-004`, `LUNA-005`）**
-   - 纯前端零 Token 开销计算缓存命中率、TTL 倒计时、平均输出速度与折算费用；提供一键确定性生成接力摘要草稿开启新对话。
+4. **上下文状态栏、自动压缩与确定性接力（`LUNA-003`, `LUNA-004`, `LUNA-005`, `LUNA-032`）**
+   - 纯前端零 Token 开销计算缓存命中率、TTL 倒计时、平均输出速度与折算费用；支持可选多 Provider Turn 边界自动原生 `/compact`（`% + K tokens` 双阈值、按 CLI 独立开关与低收益/连续次数熔断）及一键确定性生成接力摘要草稿开启新对话。
 5. **授权审批体验优化与只读 Git 全仓库历史（`LUNA-016`, `LUNA-018`）**
    - 将待审批权限收敛到输入框顶部唯一确认卡，拒绝误操作与重复双卡；补充 Web / Mobile 全仓库提交历史与 diff 只读浏览。
 6. **多账号合规管理、Kimi 配额与 Antigravity 防护（`LUNA-006`, `LUNA-009`, `LUNA-011`, `LUNA-013`）**
    - 仅支持用户手动建立独立配置目录与手动切换，绝不提取或轮询私钥；内置 Kimi Code 配额读取（POSIX 文件锁 + Windows 只读保护）、Antigravity 手动触发配额检测、离线缓存、iOS `CgBI` 图片拦截与异常会话无感重建。
 7. **局域网 `.local` 自动发现、`rtk` 助手与独立更新链路（`LUNA-007`, `LUNA-010`, `LUNA-019`）**
    - 开启网络访问时自动广播 macOS `.local` mDNS 域名并支持切换自定义局域网配对链接；支持检测并引导配置本机 `rtk`；全端更新指向 `nidao003/lunacode`。
-8. **Human-in-the-Loop 可视化工作流工作室（`LUNA-020`）**
-   - 在完整兼容上游 `.ts`/`.js` 编程式工作流的同时，新增声明式 `*.flow.json`（`FlowSpec` v1）DAG 编排引擎，支持并行扇出/扇入、有界 `isLoop` + `maxHops` 人工审批熔断、零 Token `precheck` 门槛、`<untrusted_event_data>` 隔离与同项目并发 `root` 写冲突校验。
-   - 内置 8 套精选工作流模板（首次启动按 `.lunacode-flow-presets.json` 自动预置 6 套 `manual` 案例），并提供 `workflows.start` RPC、`t3_flow_*` MCP 工具、Web/Desktop 交互式 DAG 画布与实时运行态流程图，以及 Mobile 竖向阶段工作流与一键导入。
+8. **可视化工作流、智能体小队、看板与只读群聊（`LUNA-020`, `LUNA-022`–`LUNA-029`）**
+   - 声明式 `*.flow.json` DAG 编排引擎与 Web/Mobile 工作流工作室（`LUNA-020`），配合配额感知的委派守卫（`LUNA-022`）、Antumi 风格发送方式卡/工作轨/委派扇出图（`LUNA-023`, `LUNA-024`）、`/overview` 任务总览（`LUNA-025`）、`/agents` 静态 `.md` 档案与小队工作台（`LUNA-026`）、`/tasks` 依赖守卫看板（`LUNA-028`）及 `/discussions` 多智能体只读群聊（`LUNA-029`）。
+9. **用量全景洞察、运行中权限热更新与桌面细节修复（`LUNA-027`, `LUNA-030`, `LUNA-031`, `LUNA-033`）**
+   - 双 SVG Donut、53 周三态 Token 活动热力图与分 Provider Bento 视图（`LUNA-027`）；运行中与 Steer 权限模式实时同步及底部常驻入口（`LUNA-031`）；Windows JetBrains 原生 `*64.exe` 解包直启（`LUNA-030`）与 Windows 11 WCO 标题栏安全边距 + 全站已开启模型提供方分组筛选（`LUNA-033`）。
 
 ---
 

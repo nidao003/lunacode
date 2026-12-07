@@ -23,9 +23,7 @@ export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
 
 const TUNNEL_PREFIX_PATTERN = /^\/t\/[a-z0-9_-]{1,64}$/iu;
 
-export function resolveDpopRequestUrl(
-  request: HttpServerRequest.HttpServerRequest,
-): Option.Option<URL> {
+function resolveDpopRequestUrl(request: HttpServerRequest.HttpServerRequest): Option.Option<URL> {
   const url = requestUrl(request);
   if (Option.isNone(url)) {
     return url;
@@ -62,7 +60,7 @@ const mapDpopFailureReason = (code: DpopVerificationFailureCodeType): DpopFailur
   }
 };
 
-export const mapDpopReplayStoreError = (
+const mapDpopReplayStoreError = (
   error: ServerSecretStore.SecretStoreError,
 ): ServerAuthInvalidCredentialError | ServerAuthInternalError =>
   ServerSecretStore.isSecretAlreadyExistsError(error)

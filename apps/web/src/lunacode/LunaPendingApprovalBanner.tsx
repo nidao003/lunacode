@@ -115,7 +115,7 @@ export const LunaPendingApprovalBanner = memo(function LunaPendingApprovalBanner
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Previous approval")}
+              aria-label={gt`Previous approval`}
               onClick={() => stepApproval(-1)}
             >
               <ChevronLeftIcon />
@@ -123,7 +123,7 @@ export const LunaPendingApprovalBanner = memo(function LunaPendingApprovalBanner
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label={gt("Next approval")}
+              aria-label={gt`Next approval`}
               onClick={() => stepApproval(1)}
             >
               <ChevronRightIcon />

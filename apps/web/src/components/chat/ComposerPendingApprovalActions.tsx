@@ -1,13 +1,10 @@
-import {
-  type ProviderApprovalDecision,
-  type ProviderApprovalOption,
-  type RuntimeRequestId,
-} from "@t3tools/contracts";
-import { useGT, useMessages } from "gt-react";
+import { type ProviderApprovalDecision, type RuntimeRequestId } from "@t3tools/contracts";
+import { type Msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
 import { EllipsisIcon, TriangleAlertIcon } from "lucide-react";
 import {
   DEFAULT_APPROVAL_OPTIONS,
+  type LunaApprovalOption,
   approvalOptionButtonVariant,
   resolveApprovalOptionLabel,
 } from "../../lunacode/approvalPresentation";
@@ -22,7 +19,7 @@ interface ComposerPendingApprovalActionsProps {
   isResponding: boolean;
   canRespond: boolean;
   disabled?: boolean;
-  options?: ReadonlyArray<ProviderApprovalOption> | undefined;
+  options?: ReadonlyArray<LunaApprovalOption> | undefined;
   onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
@@ -35,13 +32,15 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   isResponding,
   canRespond,
   disabled = false,
-  options = DEFAULT_APPROVAL_OPTIONS,
+  options: providerOptions,
   onRespondToApproval,
 }: ComposerPendingApprovalActionsProps) {
   const gt = useGT();
   const m = useMessages();
+  const options = providerOptions ?? DEFAULT_APPROVAL_OPTIONS;
   const isBuiltInDefault = options === DEFAULT_APPROVAL_OPTIONS;
-  const optionLabel = (label: string) => resolveApprovalOptionLabel(label, isBuiltInDefault, m);
+  const optionLabel = (label: string | Msg) =>
+    resolveApprovalOptionLabel(label, isBuiltInDefault, m);
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
@@ -64,9 +63,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
         const content = (
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span className={presentation === "inline" ? "whitespace-normal" : "max-w-40 truncate"}>
-              {optionLabel(option.label)}
-            </span>
+            <span>{optionLabel(option.label)}</span>
           </>
         );
         const button =
@@ -100,18 +97,18 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
             disabled={disabled || isResponding || !canRespond}
             render={
               presentation === "inline" ? (
-                <InlineButton tone="muted" aria-label={gt("More approval options")} />
+                <InlineButton tone="muted" aria-label={gt`More approval options`} />
               ) : (
-                <Button size="xs" variant="outline" aria-label={gt("More approval options")} />
+                <Button size="xs" variant="outline" aria-label={gt`More approval options`} />
               )
             }
           >
             {presentation === "inline" ? (
-              gt("More", { $context: "button that opens more approval options" })
+              gt({ context: "button that opens more approval options" })`More`
             ) : (
               <>
                 <EllipsisIcon />
-                <span>{gt("More", { $context: "button that opens more approval options" })}</span>
+                <span>{gt({ context: "button that opens more approval options" })`More`}</span>
               </>
             )}
           </MenuTrigger>
