@@ -236,6 +236,19 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build macOS arm64 desktop artifact
         uses: ./.github/actions/build-lunacode-mac-desktop
         with:
@@ -265,6 +278,19 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build macOS arm64 desktop artifact (fallback)
         uses: ./.github/actions/build-lunacode-mac-desktop
         with:
@@ -286,6 +312,19 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build macOS x64 desktop artifact
         uses: ./.github/actions/build-lunacode-mac-desktop
         with:
@@ -315,6 +354,19 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build macOS x64 desktop artifact (fallback)
         uses: ./.github/actions/build-lunacode-mac-desktop
         with:
@@ -731,6 +783,19 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build unsigned iOS IPA
         uses: ./.github/actions/build-lunacode-ios-ipa
         with:
@@ -751,6 +816,19 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
+      - name: Sparse checkout
+        shell: bash
+        env:
+          CHECKOUT_SHA: ${{ github.sha }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          git init .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
+          git sparse-checkout set --no-cone '/*' '!/.repos/'
+          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+
       - name: Build unsigned iOS IPA (fallback)
         uses: ./.github/actions/build-lunacode-ios-ipa
         with:

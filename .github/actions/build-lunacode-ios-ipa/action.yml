@@ -13,19 +13,6 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Sparse checkout
-      shell: bash
-      env:
-        CHECKOUT_SHA: ${{ github.sha }}
-        GIT_TERMINAL_PROMPT: "0"
-      run: |
-        set -euo pipefail
-        git init .
-        git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-        git fetch --no-tags --depth=1 origin "${CHECKOUT_SHA}"
-        git sparse-checkout set --no-cone '/*' '!/.repos/'
-        git -c checkout.workers=0 checkout --detach FETCH_HEAD
-
     - name: Select Xcode 26+
       uses: ./.github/actions/select-xcode-26
 
