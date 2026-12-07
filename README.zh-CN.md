@@ -115,18 +115,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. 打包并导出 linux/amd64 离线镜像包，方便上传到无公网/国内加速不便的服务器
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:1.0.1 \
-  --export-tar ./lunacode-connect-1.0.1-linux-amd64.tar.gz
+  --tag lunacode-connect:1.1.0 \
+  --export-tar ./lunacode-connect-1.1.0-linux-amd64.tar.gz
 
 # 在目标服务器导入并启动：
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.0.1-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.1.0-linux-amd64.tar.gz
 
 # C. 本地跨架构编译（amd64 + arm64）并推送到你自己的 Docker Hub
 docker login -u <你的DockerHub用户名>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <你的DockerHub用户名>/lunacode-connect:latest \
-  --tag <你的DockerHub用户名>/lunacode-connect:1.0.1 \
+  --tag <你的DockerHub用户名>/lunacode-connect:1.1.0 \
   --push
 ```
 
