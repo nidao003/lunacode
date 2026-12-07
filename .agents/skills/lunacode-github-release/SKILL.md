@@ -9,7 +9,7 @@ Trigger and inspect LunaCode's multi-platform cloud build & release workflow ([l
 
 ## 1. When to use & red lines
 
-- **Use for**: Dispatching or checking remote GitHub Actions builds (`ubuntu-24.04` + `macos-26`) for Desktop (macOS DMG/ZIP, Linux AppImage/DEB, Windows NSIS EXE), Android Release APK, and iOS unsigned IPA.
+- **Use for**: Dispatching or checking remote GitHub Actions builds (`ubuntu-24.04` + `macos-15`/`macos-26-intel` with fallback) for Desktop (macOS DMG/ZIP, Linux AppImage/DEB, Windows NSIS EXE), Android Release APK, and iOS unsigned IPA.
 - **For local signed macOS DMG**: Use [lunacode-mac-dmg](../lunacode-mac-dmg/SKILL.md) instead.
 - **Branch guard**: Always dispatch against `lunacode` (or a fork feature branch), **never** `main` (`main` is a read-only upstream mirror per [AGENTS.fork.md](../../../AGENTS.fork.md)).
 - **Remote-first reminder**: GitHub Actions builds commits already pushed to `origin/lunacode`, NOT uncommitted local edits or unpushed commits. If `--inspect` shows unpushed commits or modified tracked files, alert the user before dispatching (and **never** auto-commit or push without explicit user confirmation).
@@ -109,4 +109,4 @@ git push origin lunacode-v<version>
 | **Linux**   | `LunaCode-<ver>-x86_64.AppImage`, `.deb`             | `chmod +x LunaCode-*.AppImage` or `sudo apt install ./LunaCode-*.deb`.                                                                                                                                                                                        |
 | **Windows** | `LunaCode-<ver>-x64.exe` (NSIS)                      | Cross-built on `ubuntu-24.04` via `cargo-xwin`; SmartScreen warning expected while unsigned.                                                                                                                                                                  |
 | **Android** | `LunaCode-mobile-<mobileVer>-arm64-v8a-release.apk`  | Uses default debug keystore unless `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` Secrets are set. Note mobile uses `apps/mobile/app.config.ts` version (`2.3.0`), independent of `--version`.           |
-| **iOS**     | `LunaCode-mobile-<mobileVer>-ios-unsigned.ipa`       | Built on `macos-26` (Xcode 26 SDK) with `T3CODE_IOS_PERSONAL_TEAM=1` (`com.nidao003.lunacode.mobile`). Sideload via AltStore, SideStore, Sideloadly (personal Apple ID re-sign), or TrollStore.                                                               |
+| **iOS**     | `LunaCode-mobile-<mobileVer>-ios-unsigned.ipa`       | Built primarily on `macos-26-intel` (fallback `macos-15` + Xcode 26+) with `T3CODE_IOS_PERSONAL_TEAM=1` (`com.nidao003.lunacode.mobile`). Sideload via AltStore, SideStore, Sideloadly (personal Apple ID re-sign), or TrollStore.                            |

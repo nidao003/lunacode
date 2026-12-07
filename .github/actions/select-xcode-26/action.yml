@@ -1,0 +1,51 @@
+name: Select Xcode 26+
+description: Ensure Xcode 26 or newer is active for macOS 26 / iOS 26 SDK targets (even on macos-15 runners whose default symlink is Xcode 16).
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Xcode >= 26 is active
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        xcode_major() {
+          xcodebuild -version 2>/dev/null | sed -nE 's/^Xcode[[:space:]]+([0-9]+).*/\1/p' | head -n 1
+        }
+
+        current_major="$(xcode_major || true)"
+        if [[ -n "$current_major" && "$current_major" -ge 26 ]]; then
+          echo "Active Xcode already satisfies >= 26: $(xcodebuild -version | tr '\n' ' ')"
+          exit 0
+        fi
+
+        best_app=""
+        best_ver=""
+        shopt -s nullglob
+        for app in /Applications/Xcode*.app; do
+          [[ -d "$app/Contents/Developer" ]] || continue
+          ver="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null || true)"
+          major="${ver%%.*}"
+          if [[ "$major" =~ ^[0-9]+$ && "$major" -ge 26 ]]; then
+            if [[ -z "$best_ver" ]] || [[ "$(printf '%s\n%s\n' "$best_ver" "$ver" | sort -V | tail -n 1)" == "$ver" ]]; then
+              if [[ "$ver" != "$best_ver" ]] || [[ "$app" != *beta* ]]; then
+                best_ver="$ver"
+                best_app="$app"
+              fi
+            fi
+          fi
+        done
+
+        if [[ -z "$best_app" ]]; then
+          echo "::error::No Xcode >= 26 installation found under /Applications."
+          ls -la /Applications >&2 || true
+          exit 1
+        fi
+
+        echo "Switching active Xcode from ${current_major:-unknown} to $best_ver ($best_app)"
+        sudo xcode-select -s "$best_app/Contents/Developer"
+        if [[ -n "${GITHUB_ENV:-}" ]]; then
+          echo "DEVELOPER_DIR=$best_app/Contents/Developer" >> "$GITHUB_ENV"
+        fi
+        xcodebuild -version
+        xcrun --sdk macosx --show-sdk-version || true
