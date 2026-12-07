@@ -86,6 +86,20 @@ export interface UsageContractMismatch {
   readonly contractVersion: number;
 }
 
+export interface ProjectTotals {
+  readonly cwd: string;
+  readonly costUsd: number;
+  readonly cacheSavingsUsd: number;
+  readonly totalTokens: number;
+  readonly tokens: UsageTokenTotals;
+  readonly records: number;
+  readonly sessions: number;
+  readonly providers: readonly UsageProviderKind[];
+  readonly sourcePaths: readonly string[];
+  readonly costShare: number;
+  readonly tokenShare: number;
+}
+
 export interface MergedUsage {
   readonly costUsd: number;
   readonly uncachedInputTokens: number;
@@ -98,6 +112,7 @@ export interface MergedUsage {
   readonly sessions: number;
   readonly providers: readonly ProviderTotals[];
   readonly models: readonly ModelTotals[];
+  readonly projects?: readonly ProjectTotals[];
   readonly daily: readonly DailyTotals[];
   readonly hourly: readonly HourlyTotals[];
   readonly costQuality: CostQuality;
@@ -311,6 +326,7 @@ const EMPTY_MERGED: MergedUsage = {
   sessions: 0,
   providers: [],
   models: [],
+  projects: [],
   daily: [],
   hourly: [],
   costQuality: {
@@ -411,6 +427,19 @@ export function mergeUsage(
       byProvider: Map<UsageProviderKind, { costUsd: number; totalTokens: number }>;
     }
   >();
+  const projectAccumulator = new Map<
+    string,
+    {
+      costUsd: number;
+      cacheSavingsUsd: number;
+      totalTokens: number;
+      tokens: { -readonly [K in keyof UsageTokenTotals]: number };
+      records: number;
+      sessions: number;
+      providers: Set<UsageProviderKind>;
+      sourcePaths: Set<string>;
+    }
+  >();
   const contributingEnvironments: EnvironmentId[] = [];
 
   for (const environment of current) {
@@ -422,6 +451,57 @@ export function mergeUsage(
       sourceKey,
     );
     if (buckets.length > 0) contributingEnvironments.push(environment.environmentId);
+
+    const ownedSourcePathSet = new Set(
+      environment.summary.sources
+        .filter((source) => {
+          if (source.status === "missing") return false;
+          const key = sourceKey(source.fingerprint);
+          return ownerScanByFingerprint.get(key)?.source === source;
+        })
+        .map((source) => source.fingerprint.resolvedHomePath),
+    );
+    for (const project of environment.summary.projects ?? []) {
+      const projectHasOwnedSource =
+        project.sourcePaths === undefined ||
+        project.sourcePaths.length === 0 ||
+        project.sourcePaths.some((sourcePath) => ownedSourcePathSet.has(sourcePath));
+      if (!projectHasOwnedSource) continue;
+      const entry = projectAccumulator.get(project.cwd) ?? {
+        costUsd: 0,
+        cacheSavingsUsd: 0,
+        totalTokens: 0,
+        tokens: {
+          uncachedInputTokens: 0,
+          cachedInputTokens: 0,
+          cacheCreationTokens: 0,
+          outputTokens: 0,
+          reasoningTokens: 0,
+        },
+        records: 0,
+        sessions: 0,
+        providers: new Set<UsageProviderKind>(),
+        sourcePaths: new Set<string>(),
+      };
+      const projectTokens =
+        project.totals.uncachedInputTokens +
+        project.totals.cachedInputTokens +
+        project.totals.cacheCreationTokens +
+        project.totals.outputTokens;
+      entry.costUsd += project.costUsd;
+      entry.cacheSavingsUsd += project.cacheSavingsUsd;
+      entry.totalTokens += projectTokens;
+      entry.tokens.uncachedInputTokens += project.totals.uncachedInputTokens;
+      entry.tokens.cachedInputTokens += project.totals.cachedInputTokens;
+      entry.tokens.cacheCreationTokens += project.totals.cacheCreationTokens;
+      entry.tokens.outputTokens += project.totals.outputTokens;
+      entry.tokens.reasoningTokens += project.totals.reasoningTokens;
+      entry.records += project.records;
+      entry.sessions += project.sessions;
+      for (const providerKind of project.providers) entry.providers.add(providerKind);
+      for (const sourcePath of project.sourcePaths ?? []) entry.sourcePaths.add(sourcePath);
+      projectAccumulator.set(project.cwd, entry);
+    }
 
     for (const [providerKind, providerSessions] of sessionsByProvider) {
       sessions += providerSessions;
@@ -581,6 +661,31 @@ export function mergeUsage(
     a.hourStart.localeCompare(b.hourStart),
   );
 
+  let projectsTotalCost = 0;
+  let projectsTotalTokens = 0;
+  for (const project of projectAccumulator.values()) {
+    projectsTotalCost += project.costUsd;
+    projectsTotalTokens += project.totalTokens;
+  }
+  const projects: ProjectTotals[] = [...projectAccumulator.entries()]
+    .map(([cwd, entry]) => ({
+      cwd,
+      costUsd: entry.costUsd,
+      cacheSavingsUsd: entry.cacheSavingsUsd,
+      totalTokens: entry.totalTokens,
+      tokens: { ...entry.tokens },
+      records: entry.records,
+      sessions: entry.sessions,
+      providers: [...entry.providers].sort(),
+      sourcePaths: [...entry.sourcePaths].sort(),
+      costShare: projectsTotalCost === 0 ? 0 : entry.costUsd / projectsTotalCost,
+      tokenShare: projectsTotalTokens === 0 ? 0 : entry.totalTokens / projectsTotalTokens,
+    }))
+    .sort(
+      (a, b) =>
+        b.costUsd - a.costUsd || b.totalTokens - a.totalTokens || a.cwd.localeCompare(b.cwd),
+    );
+
   return {
     costUsd,
     uncachedInputTokens,
@@ -593,6 +698,7 @@ export function mergeUsage(
     sessions,
     providers,
     models,
+    projects,
     daily,
     hourly,
     costQuality: {

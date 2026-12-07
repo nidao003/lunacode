@@ -64,6 +64,12 @@ import { Button, InlineButton } from "../ui/button";
 import { ProjectPinButton } from "../ProjectPinButton";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { LunaUsageOverviewHighlights } from "../../lunacode/usage/LunaUsageOverviewHighlights";
+import { LunaUsageProjectBreakdown } from "../../lunacode/usage/LunaUsageProjectBreakdown";
+import {
+  LunaUsageScopeControls,
+  useLunaUsageScopeOptions,
+  useLunaUsageScopeState,
+} from "../../lunacode/usage/LunaUsageScopeControls";
 import {
   Menu,
   MenuCheckboxItem,
@@ -219,6 +225,7 @@ export function UsagePage() {
   const hiddenProviders = new Set(preferences.hiddenProviders);
   const { days: windowDays, window } = windowSelection;
   const isPast24Hours = windowDays === 1;
+  const scopeState = useLunaUsageScopeState();
   const {
     merged: answeredUsage,
     environments,
@@ -226,8 +233,13 @@ export function UsagePage() {
     shown,
     isPartial,
     refresh,
-  } = useUsage(window, selectedEnvironmentIds, hiddenProviders);
+  } = useUsage(window, selectedEnvironmentIds, hiddenProviders, scopeState.scopeFilter);
   const merged = shown?.merged ?? answeredUsage;
+  const { accountOptions, projectOptions } = useLunaUsageScopeOptions({
+    environments: selectedEnvironments,
+    merged,
+    hiddenProviders,
+  });
   const shownWindow = shown?.window ?? window;
   const shownHourly = shownWindow.resolution === "hour";
   const refreshingUsage = isRefreshing && !showingLimits;
@@ -582,6 +594,7 @@ export function UsagePage() {
                 hours={hours}
                 showingKept={showingKept}
                 metric={metric === "tokens" ? "tokens" : "cost"}
+                selectedEnvironmentIds={selectedEnvironmentIds}
                 selectedEnvironments={selectedEnvironments}
                 hiddenProviders={hiddenProviders}
                 refreshingUsage={refreshingUsage}
@@ -589,6 +602,27 @@ export function UsagePage() {
                 onSelectModel={selectUsageModel}
                 onChangeHiddenProviders={(next) =>
                   updatePreferences({ hiddenProviders: [...next] })
+                }
+                scopeControls={
+                  <LunaUsageScopeControls
+                    accountOptions={accountOptions}
+                    projectOptions={projectOptions}
+                    selectedAccountKeys={scopeState.selectedAccountKeys}
+                    selectedProjectKeys={scopeState.selectedProjectKeys}
+                    metric={metric === "tokens" ? "tokens" : "cost"}
+                    onChangeAccounts={scopeState.setSelectedAccountKeys}
+                    onChangeProjects={scopeState.setSelectedProjects}
+                    onReset={scopeState.resetScopeFilters}
+                  />
+                }
+                scopeFilter={scopeState.scopeFilter}
+                projectBreakdown={
+                  <LunaUsageProjectBreakdown
+                    projects={projectOptions}
+                    selectedProjectKeys={scopeState.selectedProjectKeys}
+                    metric={metric === "tokens" ? "tokens" : "cost"}
+                    onToggleProject={scopeState.toggleProjectSelection}
+                  />
                 }
               />
             )}
@@ -633,12 +667,16 @@ function UsageOverview({
   hours,
   showingKept,
   metric,
+  selectedEnvironmentIds,
   selectedEnvironments,
   hiddenProviders,
   refreshingUsage,
   showChatGptSharing,
   onSelectModel,
   onChangeHiddenProviders,
+  scopeControls,
+  scopeFilter,
+  projectBreakdown,
 }: {
   readonly merged: MergedUsage;
   readonly shownWindow: UsageSummaryInput;
@@ -647,12 +685,16 @@ function UsageOverview({
   readonly hours: readonly string[];
   readonly showingKept: boolean;
   readonly metric: "tokens" | "cost";
+  readonly selectedEnvironmentIds?: ReadonlySet<EnvironmentId> | null;
   readonly selectedEnvironments: readonly EnvironmentUsageStatus[];
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
   readonly refreshingUsage: boolean;
   readonly showChatGptSharing: boolean;
   readonly onSelectModel: (key: string) => void;
   readonly onChangeHiddenProviders?: (next: ReadonlyArray<UsageProviderKind>) => void;
+  readonly scopeControls?: React.ReactNode;
+  readonly scopeFilter?: ReturnType<typeof useLunaUsageScopeState>["scopeFilter"];
+  readonly projectBreakdown?: React.ReactNode;
 }) {
   const gt = useGT();
   const locale = useLocale();
@@ -700,6 +742,7 @@ function UsageOverview({
 
   return (
     <div aria-busy={loadingPartial} className="flex flex-col gap-6">
+      {scopeControls}
       {sourceMessages.map((message) => (
         <p key={message} className="mb-4 text-sm text-muted-foreground">
           {message}
@@ -709,7 +752,9 @@ function UsageOverview({
         <LunaUsageOverviewHighlights
           merged={merged}
           metric={metric}
+          selectedEnvironmentIds={selectedEnvironmentIds}
           hiddenProviders={hiddenProviders}
+          scopeFilter={scopeFilter}
           onChangeHiddenProviders={onChangeHiddenProviders}
         />
       ) : null}
@@ -1127,6 +1172,7 @@ function UsageOverview({
           </div>
         )}
       </section>
+      {projectBreakdown}
     </div>
   );
 }

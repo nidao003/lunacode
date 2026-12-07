@@ -211,6 +211,7 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
   agentId: string | Record<string, unknown> = "claude-acp",
   replacementEntries?: ReadonlyArray<unknown>,
   runtimeMode: "approval-required" | "full-access" = "approval-required",
+  environment: NodeJS.ProcessEnv = {},
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -268,7 +269,7 @@ const openClaudeReplaySession = Effect.fn("openClaudeReplaySession")(function* (
     settings: yield* decodeAcpRegistryAdapterSettings(
       typeof agentId === "string" ? { agentId } : agentId,
     ),
-    environment: {},
+    environment,
     ...(continuationEnabled ? { continuationRequests } : {}),
     makeRuntime: (runtimeInput: Parameters<typeof replayRuntime>[0]) => {
       onTermination = runtimeInput.onTermination;
@@ -3451,5 +3452,244 @@ describe("AcpRegistryAdapterV2", () => {
       assert.equal(yield* runTurn(2), "completed");
       assert.equal(spawned, restarts ? 2 : 1);
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "keeps Kimi Code pinned during background tasks and delivers its wake continuation reply",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const kimiHome = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-kimi-bg-" });
+        const sessionId = "session_kimi_bg_1";
+        const agentDir = path.join(kimiHome, "sessions", "wd_test", sessionId, "agents", "main");
+        yield* fileSystem.makeDirectory(agentDir, { recursive: true });
+        const wirePath = path.join(agentDir, "wire.jsonl");
+        yield* fileSystem.writeFileString(wirePath, "");
+        const appendWire = (record: Record<string, unknown>) =>
+          fileSystem.writeFileString(wirePath, JSON.stringify(record) + "\n", { flag: "a" });
+
+        const gate = makeProviderReplayGate(["prompt-done", "wake-reply"]);
+        const update = (sessionUpdate: Record<string, unknown>) =>
+          claudeFrames.update(sessionId, sessionUpdate);
+        const session = yield* openClaudeReplaySession(
+          [
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "initialize", params: "<any>" },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "initialize",
+                result: {
+                  protocolVersion: 1,
+                  agentInfo: { name: "kimi-code", version: "2.9.0" },
+                  agentCapabilities: { loadSession: true },
+                  authMethods: [],
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/new", params: "<any>" },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/new",
+                result: {
+                  sessionId,
+                  configOptions: [
+                    {
+                      type: "select",
+                      id: "mode",
+                      name: "Mode",
+                      category: "mode",
+                      currentValue: "default",
+                      options: [
+                        { value: "default", name: "Default" },
+                        { value: "plan", name: "Plan" },
+                        { value: "auto", name: "Auto" },
+                        { value: "yolo", name: "YOLO" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: {
+                kind: "request",
+                method: "session/set_config_option",
+                params: { sessionId, configId: "mode", value: "auto" },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/set_config_option",
+                result: {
+                  configOptions: [
+                    {
+                      type: "select",
+                      id: "mode",
+                      name: "Mode",
+                      category: "mode",
+                      currentValue: "auto",
+                      options: [
+                        { value: "default", name: "Default" },
+                        { value: "plan", name: "Plan" },
+                        { value: "auto", name: "Auto" },
+                        { value: "yolo", name: "YOLO" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: { kind: "request", method: "session/prompt", params: "<any>" },
+            },
+            update({
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "Started background pull." },
+            }),
+            update({ sessionUpdate: "session_info_update", title: "after prompt started" }),
+            {
+              type: "emit_inbound",
+              label: "prompt-done",
+              frame: {
+                kind: "response",
+                method: "session/prompt",
+                result: { stopReason: "end_turn" },
+              },
+            },
+            {
+              type: "expect_outbound",
+              frame: {
+                kind: "request",
+                method: "session/set_config_option",
+                params: { sessionId, configId: "mode", value: "default" },
+              },
+            },
+            {
+              type: "emit_inbound",
+              frame: {
+                kind: "response",
+                method: "session/set_config_option",
+                result: {
+                  configOptions: [
+                    {
+                      type: "select",
+                      id: "mode",
+                      name: "Mode",
+                      category: "mode",
+                      currentValue: "default",
+                      options: [
+                        { value: "default", name: "Default" },
+                        { value: "plan", name: "Plan" },
+                        { value: "auto", name: "Auto" },
+                        { value: "yolo", name: "YOLO" },
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+            {
+              ...update({
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Background finished and verified." },
+              }),
+              label: "wake-reply",
+            },
+            update({ sessionUpdate: "usage_update", used: 1200, size: 128000 }),
+          ],
+          gate,
+          true,
+          "kimi-code",
+          undefined,
+          "full-access",
+          { KIMI_CODE_HOME: kimiHome },
+        );
+        assert.isTrue(session.runtime.backgroundTasksEndWithProcess);
+        assert.isDefined(session.runtime.hasPendingBackgroundWork);
+        assert.isTrue(
+          session.runtime.providerSession.capabilities.sessions.supportsRuntimeModeSwitchInSession,
+        );
+
+        yield* session.runtime.startTurn(session.turnInput(1));
+        yield* session.throughMarker("after prompt started");
+        yield* appendWire({
+          type: "task.started",
+          agentId: "main",
+          info: { taskId: "bash-kimi-1", status: "running" },
+        });
+        yield* appendWire({
+          type: "turn.ended",
+          agentId: "main",
+          turnId: 1,
+          reason: "completed",
+          continuation: "background",
+        });
+        gate.release("prompt-done");
+
+        const foreground = yield* session.until((event) => event.type === "turn.terminal");
+        assert.include(JSON.stringify(foreground.at(-1)), '"status":"completed"');
+        assert.isTrue(yield* session.runtime.hasPendingBackgroundWork!);
+
+        yield* session.runtime.applyRuntimePolicy!({
+          providerThread: session.providerThread,
+          runtimePolicy: {
+            runtimeMode: "approval-required",
+            interactionMode: "default",
+            cwd: null,
+          },
+        });
+        assert.isTrue(yield* session.runtime.hasPendingBackgroundWork!);
+
+        yield* appendWire({
+          type: "task.terminated",
+          agentId: "main",
+          info: { taskId: "bash-kimi-1", status: "completed" },
+        });
+        yield* appendWire({
+          type: "turn.prompt",
+          agentId: "main",
+          turnId: 2,
+          origin: { kind: "task", taskId: "bash-kimi-1", status: "completed" },
+          trigger: "notify",
+        });
+        yield* appendWire({
+          type: "turn.ended",
+          agentId: "main",
+          turnId: 2,
+          reason: "completed",
+          continuation: "none",
+        });
+        gate.release("wake-reply");
+
+        yield* Queue.take(session.offered);
+        yield* session.offers[0]!.dispatchIfCurrent!(Effect.void);
+        const continuationInput = session.turnInput(2, { continuation: true });
+        yield* session.runtime.startTurn({
+          ...continuationInput,
+          runtimePolicy: {
+            ...continuationInput.runtimePolicy!,
+            runtimeMode: "approval-required",
+          },
+        });
+        yield* TestClock.adjust("4 seconds");
+        const continuation = yield* session.until((event) => event.type === "turn.terminal");
+        assert.include(JSON.stringify(continuation), "Background finished and verified.");
+        assert.include(JSON.stringify(continuation.at(-1)), '"status":"completed"');
+        assert.isFalse(yield* session.runtime.hasPendingBackgroundWork!);
+      }).pipe(Effect.provide(layerTest)),
   );
 });

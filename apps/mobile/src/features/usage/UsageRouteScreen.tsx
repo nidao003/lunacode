@@ -55,6 +55,11 @@ import { SettingsSection } from "../settings/components/SettingsSection";
 import { usageAxisDayLabel, usageAxisHourLabel } from "./usageAxisLabels";
 import { UsageAccessCard, type UsageAccessPrompt } from "./UsageAccessCard";
 import { UsageDailyChart } from "./UsageDailyChart";
+import {
+  LunaMobileUsageProjectSection,
+  LunaMobileUsageScopeBar,
+  useLunaMobileUsageScope,
+} from "../../lunacode/LunaMobileUsageScopeCard";
 import { toggleUsageEnvironment } from "./usageEnvironmentSelection";
 import { useRefreshLimits } from "./UsageLimitsSection";
 import { UsageLimitsSection } from "./UsageLimitsPooled";
@@ -141,11 +146,28 @@ function UsageScreen(props: {
   const isPast24Hours = windowDays === 1;
   const [selectedEnvironmentIds, setSelectedEnvironmentIds] =
     useState<ReadonlySet<EnvironmentId> | null>(null);
+  const [scopeFilter, setScopeFilter] = useState<{
+    readonly sourcePaths?: readonly string[] | undefined;
+    readonly projectFilter?: readonly string[] | undefined;
+  }>();
   const { merged, environments, selectedEnvironments, isPending, refresh } = useUsage(
     window,
     selectedEnvironmentIds,
     !headerOnly,
+    scopeFilter,
   );
+  const lunaScope = useLunaMobileUsageScope({
+    selectedEnvironments,
+    merged,
+  });
+  const nextSourcePaths = lunaScope.scopeFilter?.sourcePaths;
+  const nextProjectFilter = lunaScope.scopeFilter?.projectFilter;
+  if (
+    JSON.stringify(scopeFilter?.sourcePaths) !== JSON.stringify(nextSourcePaths) ||
+    JSON.stringify(scopeFilter?.projectFilter) !== JSON.stringify(nextProjectFilter)
+  ) {
+    setScopeFilter(lunaScope.scopeFilter);
+  }
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(
     selectedEnvironmentIds,
@@ -336,6 +358,16 @@ function UsageScreen(props: {
                     />
                   )}
                   <ChatGptUsageSummary selectedEnvironmentIds={selectedEnvironmentIds} />
+                  <LunaMobileUsageScopeBar
+                    accountOptions={lunaScope.accountOptions}
+                    projectOptions={lunaScope.projectOptions}
+                    selectedAccountKeys={lunaScope.selectedAccountKeys}
+                    selectedProjectKeys={lunaScope.selectedProjectKeys}
+                    hasActiveFilter={lunaScope.hasActiveFilter}
+                    onToggleAccount={lunaScope.toggleAccount}
+                    onToggleProject={lunaScope.toggleProject}
+                    onReset={lunaScope.resetAll}
+                  />
                   {merged.duplicateSources.length > 0 ? (
                     <Text className="text-sm text-foreground-muted">
                       <T>
@@ -412,6 +444,12 @@ function UsageScreen(props: {
                         />
                         <CostSection merged={merged} wide={wide} />
                         <ModelsSection merged={merged} metric={metric} columns={wide ? 2 : 1} />
+                        <LunaMobileUsageProjectSection
+                          projects={lunaScope.projectOptions}
+                          selectedProjectKeys={lunaScope.selectedProjectKeys}
+                          metric={metric}
+                          onToggleProject={lunaScope.toggleProject}
+                        />
                       </UsageUpdating>
                     </>
                   )}

@@ -13,6 +13,8 @@ export const USAGE_CONTRACT_VERSION = 6 as const;
 
 export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
 
+export const USAGE_UNATTRIBUTED_PROJECT = "__unattributed__" as const;
+
 export const UsageProviderKind = Schema.Literals([
   "claude",
   "codex",
@@ -108,6 +110,8 @@ export const UsageSource = Schema.Struct({
   message: Schema.NullOr(TrimmedNonEmptyString),
   /** Cached response during refresh; repeat with awaitRefresh for fresh data. */
   refreshing: Schema.optionalKey(Schema.Literal(true)),
+  /** Authorized provider instance IDs mapped to this source when determinable. */
+  instanceIds: Schema.optional(Schema.Array(ProviderInstanceId)),
 });
 export type UsageSource = typeof UsageSource.Type;
 
@@ -153,10 +157,26 @@ export const UsageSummaryInput = Schema.Struct({
   /** Reuse a completed scan covering this window when it finished within this many milliseconds. */
   maxStaleMs: Schema.optional(NonNegativeInt),
   modelFilter: Schema.optional(UsageModelFilter),
+  /** Optional normalized source paths (`UsageSource.fingerprint.resolvedHomePath`) to include. */
+  sourcePaths: Schema.optional(Schema.Array(NonBlankString)),
+  /** Optional normalized working directories (or `USAGE_UNATTRIBUTED_PROJECT`) to include. */
+  projectFilter: Schema.optional(Schema.Array(NonBlankString)),
   /** Revision from a previous summary; when matched, the server omits `buckets` and sets `notModified`. */
   ifRevision: Schema.optional(TrimmedNonEmptyString),
 });
 export type UsageSummaryInput = typeof UsageSummaryInput.Type;
+
+export const UsageProjectTotals = Schema.Struct({
+  cwd: NonBlankString,
+  totals: UsageTokenTotals,
+  costUsd: Schema.Number,
+  cacheSavingsUsd: Schema.Number,
+  records: NonNegativeInt,
+  sessions: NonNegativeInt,
+  providers: Schema.Array(UsageProviderKind),
+  sourcePaths: Schema.optional(Schema.Array(NonBlankString)),
+});
+export type UsageProjectTotals = typeof UsageProjectTotals.Type;
 
 /** An enabled provider whose usage files T3 has not been allowed to read yet. Nothing was read. */
 export const UsageAccessRequest = Schema.Struct({
@@ -186,6 +206,8 @@ export const UsageSummary = Schema.Struct({
   revision: Schema.optional(TrimmedNonEmptyString),
   /** True when `ifRevision` matched `revision`; `buckets` is empty and the caller reuses cached buckets. */
   notModified: Schema.optional(Schema.Literal(true)),
+  /** Per-project rollups across the window and `sourcePaths` before `projectFilter` narrows buckets. */
+  projects: Schema.optional(ForwardCompatibleArray(UsageProjectTotals)),
 });
 export type UsageSummary = typeof UsageSummary.Type;
 

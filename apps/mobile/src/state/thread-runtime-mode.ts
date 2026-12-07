@@ -29,7 +29,7 @@ import {
 const latestRequestByThreadKey = new Map<string, number>();
 let nextRequestId = 0;
 
-/** Persists an existing thread's permission mode change when safe, or leaves it queued for the next turn. */
+/** Persists an existing thread's permission mode change immediately, or reverts and explains why it cannot change mid-turn. */
 export function selectThreadRuntimeMode(
   ref: {
     readonly environmentId: EnvironmentId;
@@ -58,6 +58,11 @@ export function selectThreadRuntimeMode(
       projection,
     })
   ) {
+    releaseComposerDraftRuntimeMode(threadKey, value);
+    Dialog.alert(
+      m(msg("Could not apply permission mode")),
+      m(msg("Wait for the current turn to finish, or press Stop, then try again.")),
+    );
     return;
   }
   const hadInFlight = latestRequestByThreadKey.has(threadKey);

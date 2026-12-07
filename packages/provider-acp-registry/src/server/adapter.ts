@@ -10,7 +10,12 @@ import {
   devinAnswerablePermissionOptions,
 } from "./devinAcp.ts";
 import { extractDroidElicitationForm } from "./droidAcp.ts";
-import { makeKimiPromptOutcomeWatch, KIMI_AGENT_BUSY_CODE } from "./kimiAcp.ts";
+import {
+  kimiPermissionMode,
+  kimiRuntimeModeForSessionMode,
+  makeKimiSessionMonitor,
+  KIMI_AGENT_BUSY_CODE,
+} from "./kimiAcp.ts";
 import { extractOmpElicitationForm } from "./ompAcp.ts";
 import { extractOpenCodeElicitationForm } from "./opencodeAcp.ts";
 import {
@@ -259,9 +264,42 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
         },
       }
     : options;
-  const watchKimiPromptOutcome = isKimi
-    ? yield* makeKimiPromptOutcomeWatch(options.environment.KIMI_CODE_HOME)
+  const kimiMonitor = isKimi
+    ? yield* makeKimiSessionMonitor(options.environment.KIMI_CODE_HOME)
     : undefined;
+  const baseMakeRuntime = options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog);
+  const makeRuntime =
+    kimiMonitor === undefined
+      ? baseMakeRuntime
+      : (input: AcpAdapterV2RuntimeInput) =>
+          Effect.gen(function* () {
+            const ownedSessionIds = new Set<string>();
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                for (const sessionId of ownedSessionIds) {
+                  kimiMonitor.disposeSession(sessionId);
+                }
+              }),
+            );
+            const runtime = yield* baseMakeRuntime(input);
+            const trackSession = <E>(
+              effect: Effect.Effect<AcpSessionRuntime.AcpSessionRuntimeStartResult, E>,
+            ) =>
+              effect.pipe(
+                Effect.tap((result) =>
+                  Effect.sync(() => {
+                    ownedSessionIds.add(result.sessionId);
+                  }),
+                ),
+              );
+            return {
+              ...runtime,
+              start: () => trackSession(runtime.start()),
+              loadSession: (...args) => trackSession(runtime.loadSession(...args)),
+              resumeSession: (...args) => trackSession(runtime.resumeSession(...args)),
+              forkSession: (...args) => trackSession(runtime.forkSession(...args)),
+            } satisfies AcpSessionRuntime.AcpSessionRuntime["Service"];
+          });
   const copilotRouting = isCopilot ? makeCopilotSubagentRouting() : undefined;
   // Copilot CLI 1.0.105 rejects stdio MCP servers from the client, and Command Code cannot
   // start the stdio bridge on Windows (it spawns MCP commands through cmd.exe, which splits
@@ -277,6 +315,14 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       isCopilot || isKimi
         ? {
             ...AcpProviderCapabilitiesV2,
+            ...(isKimi
+              ? {
+                  sessions: {
+                    ...AcpProviderCapabilitiesV2.sessions,
+                    supportsRuntimeModeSwitchInSession: true,
+                  },
+                }
+              : {}),
             turns: {
               ...AcpProviderCapabilitiesV2.turns,
               supportsSteeringByInterruptRestart: false,
@@ -287,6 +333,21 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
     compactViaAdvertisedCommand: true,
     ...(isAntigravityCli
       ? { wakeOnDetachedRequest: true, replyEndsWithUsageUpdate: true, deferMcpTools: "proxy" }
+      : {}),
+    ...(kimiMonitor === undefined
+      ? {}
+      : {
+          wakeOnDetachedRequest: true,
+          replyEndsWithUsageUpdate: true,
+          backgroundTasksEndWithProcess: true as const,
+          hasPendingBackgroundWork: kimiMonitor.hasPendingBackgroundWork,
+          hasPendingReply: kimiMonitor.hasPendingReply,
+        }),
+    ...(isKimi
+      ? {
+          sessionModeForPolicy: (policy) => kimiPermissionMode(policy.runtimeMode),
+          runtimeModeForSessionMode: kimiRuntimeModeForSessionMode,
+        }
       : {}),
     promptFailure: (cause) =>
       acpRegistryPromptFailure(isVibe ? "mistral-vibe" : registryAgentId, cause),
@@ -299,12 +360,12 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           : {}),
     // glm-acp-agent is the one agent whose per-turn usage a live probe has verified.
     ...(isGlm ? { reportsPerTurnPromptUsage: true } : {}),
-    ...(watchKimiPromptOutcome === undefined
+    ...(kimiMonitor === undefined
       ? {}
       : {
           watchPromptOutcome: (sessionId: string) =>
             Effect.map(
-              watchKimiPromptOutcome(sessionId),
+              kimiMonitor.watchPromptOutcome(sessionId),
               (check) => (result: EffectAcpSchema.PromptResponse) =>
                 Effect.map(check(result), (failure) =>
                   failure === undefined
@@ -322,14 +383,12 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           extractSubagentSessionEvent: extractClaudeSubagentSessionEvent,
         }
       : {}),
-    // Hermes replies on the root session when a background process it started exits; no
-    // prompt response follows, so the continuation ends on the deferred-finalize debounce.
-    // Hermes is not in the public registry and may run through a wrapper, so only its
-    // initialize reply identifies it. agy does the same and is known by its command.
+    // Hermes/agy/Kimi reply on the root session after background work exits without a prompt response.
+    // Hermes is identified by initializeResult (may run via wrapper); agy by command; Kimi by id/bin.
     enablePostSettleContinuation: (initializeResult) =>
-      isAntigravityCli || isHermes(initializeResult),
+      isAntigravityCli || isHermes(initializeResult) || isKimi,
     deferFinalizeForBackgroundWork: (initializeResult) =>
-      isAntigravityCli || isHermes(initializeResult),
+      isAntigravityCli || isHermes(initializeResult) || isKimi,
     ...(isDevin
       ? {
           clientCapabilitiesMeta: {
@@ -357,7 +416,7 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
           alwaysSetModel: true,
         }),
     mcpOverHttp: useHttpMcpServers,
-    makeRuntime: options.makeRuntime ?? makeAcpRegistryRuntime(runtimeOptions, catalog),
+    makeRuntime,
     ...(runtimeCoordinator === undefined
       ? {}
       : {

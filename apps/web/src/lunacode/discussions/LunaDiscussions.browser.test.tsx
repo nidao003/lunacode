@@ -532,4 +532,51 @@ describe("LunaDiscussions UI", () => {
       expect(popup.textContent).not.toContain("Big Pickle");
     });
   });
+
+  it("renders inline member errors instead of pending copy when paused on round failure", async () => {
+    const failedDiscussion: LunaDiscussion = {
+      id: LunaDiscussionId.make("disc-err"),
+      title: "讨论知识库的实现当前是否合理",
+      topic: "讨论知识库的实现当前是否合理",
+      format: "roundtable",
+      status: "paused",
+      phase: "discussing",
+      round: 1,
+      maxRounds: 2,
+      hostMemberId: "m1",
+      requirements: { presets: ["consensus"] },
+      members: [
+        {
+          id: "m1",
+          label: "Claude",
+          threadId: ThreadId.make("luna-disc:disc-err:m1"),
+          status: "error",
+          error: "Thread launch failed during update-thread",
+        },
+        {
+          id: "m2",
+          label: "GLM Agent",
+          threadId: ThreadId.make("luna-disc:disc-err:m2"),
+          status: "error",
+          error: "Provider auth expired",
+        },
+      ],
+      turns: [],
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:01:00.000Z",
+    };
+
+    testState.discussionIdParam = "disc-err";
+    testState.discussions = [failedDiscussion];
+
+    await using screen = await render(<LunaDiscussionViewPage />);
+
+    const errorBox = screen.container.querySelector('[data-luna-disc-errors="true"]');
+    expect(errorBox).not.toBeNull();
+    expect(errorBox?.textContent).toContain("Claude");
+    expect(errorBox?.textContent).toContain("Thread launch failed during update-thread");
+    expect(errorBox?.textContent).toContain("GLM Agent");
+    expect(errorBox?.textContent).toContain("Provider auth expired");
+    expect(screen.container.textContent).not.toContain("成员正在准备首轮发言...");
+  });
 });

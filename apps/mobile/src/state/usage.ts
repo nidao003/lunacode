@@ -121,12 +121,26 @@ export interface UsageView {
   readonly refresh: (input?: UsageSummaryInput) => Promise<void>;
 }
 
+export interface UsageScopeFilter {
+  readonly sourcePaths?: readonly string[] | undefined;
+  readonly projectFilter?: readonly string[] | undefined;
+}
+
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   /** Off, it lists the environments without loading their usage. */
   load = true,
+  scopeFilter?: UsageScopeFilter,
 ): UsageView {
+  const sourcePathsKey =
+    scopeFilter?.sourcePaths === undefined
+      ? undefined
+      : JSON.stringify([...scopeFilter.sourcePaths].sort());
+  const projectFilterKey =
+    scopeFilter?.projectFilter === undefined
+      ? undefined
+      : JSON.stringify([...scopeFilter.projectFilter].sort());
   const windowKey = useMemo(
     () =>
       JSON.stringify({
@@ -136,6 +150,12 @@ export function useUsage(
         resolution: input.resolution,
         sinceTime: input.sinceTime,
         untilTime: input.untilTime,
+        ...(sourcePathsKey === undefined
+          ? {}
+          : { sourcePaths: JSON.parse(sourcePathsKey) as string[] }),
+        ...(projectFilterKey === undefined
+          ? {}
+          : { projectFilter: JSON.parse(projectFilterKey) as string[] }),
       }),
     [
       input.sinceDay,
@@ -144,6 +164,8 @@ export function useUsage(
       input.resolution,
       input.sinceTime,
       input.untilTime,
+      sourcePathsKey,
+      projectFilterKey,
     ],
   );
   const messages = useMessages();

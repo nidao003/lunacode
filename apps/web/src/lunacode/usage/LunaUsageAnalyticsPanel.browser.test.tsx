@@ -5,9 +5,13 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TrimmedNonEmptyString,
   type UsageProviderKind,
 } from "@t3tools/contracts";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type {
+  EnvironmentProject,
+  EnvironmentThreadShell,
+} from "@t3tools/client-runtime/state/models";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -15,6 +19,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 const testState = vi.hoisted(() => ({
   merged: null as MergedUsage | null,
   threads: [] as ReadonlyArray<EnvironmentThreadShell>,
+  projects: [] as ReadonlyArray<EnvironmentProject>,
+  lastScopeFilter: undefined as
+    | {
+        readonly sourcePaths?: readonly string[] | undefined;
+        readonly projectFilter?: readonly string[] | undefined;
+      }
+    | undefined,
   refresh: vi.fn(async () => {}),
 }));
 
@@ -26,7 +37,12 @@ vi.mock(import("~/state/usage"), async (original) => {
       _windowInput: unknown,
       _env: unknown,
       hiddenProviders?: ReadonlySet<UsageProviderKind>,
+      scopeFilter?: {
+        readonly sourcePaths?: readonly string[] | undefined;
+        readonly projectFilter?: readonly string[] | undefined;
+      },
     ) => {
+      testState.lastScopeFilter = scopeFilter;
       const base = testState.merged!;
       const hidden = hiddenProviders ?? new Set<UsageProviderKind>();
       const visibleProviders = base.providers.filter((p) => !hidden.has(p.provider));
@@ -36,6 +52,8 @@ vi.mock(import("~/state/usage"), async (original) => {
       };
       return {
         merged: base,
+        environments: [],
+        selectedEnvironments: [],
         shown: {
           merged: shownMerged,
           window: { sinceDay: "2026-12-01", untilDay: "2026-12-04", resolution: "day" },
@@ -52,6 +70,7 @@ vi.mock(import("~/state/entities"), async (original) => {
   return {
     ...actual,
     useVisibleThreadShells: () => testState.threads,
+    useProjects: () => testState.projects,
   };
 });
 
@@ -112,6 +131,27 @@ function makeMergedUsage(): MergedUsage {
       },
     ],
     models: [],
+    projects: [
+      {
+        cwd: "/Users/me/repos/lunacode",
+        costUsd: 12.5,
+        cacheSavingsUsd: 18.4,
+        totalTokens: 205_000,
+        tokens: {
+          uncachedInputTokens: 20_000,
+          cachedInputTokens: 170_000,
+          cacheCreationTokens: 10_000,
+          outputTokens: 5_000,
+          reasoningTokens: 1_200,
+        },
+        records: 42,
+        sessions: 6,
+        providers: ["claude", "codex"],
+        sourcePaths: ["/Users/me/.claude/projects"],
+        costShare: 1,
+        tokenShare: 1,
+      },
+    ],
     daily: [
       { day: "2026-12-01", costUsd: 1, totalTokens: 20_000, byProvider: new Map() },
       { day: "2026-12-02", costUsd: 4, totalTokens: 50_000, byProvider: new Map() },
@@ -258,5 +298,58 @@ describe("LunaUsageAnalyticsPanel", () => {
     });
 
     expect(onChangeHiddenProviders).toHaveBeenCalledWith(["claude"]);
+  });
+
+  it("renders account/project filter controls and updates projectFilter when selecting a project row", async () => {
+    testState.merged = makeMergedUsage();
+    testState.threads = [];
+    testState.projects = [
+      {
+        environmentId: EnvironmentId.make("env-1"),
+        id: ProjectId.make("p-1"),
+        title: TrimmedNonEmptyString.make("LunaCode Repo"),
+        workspaceRoot: TrimmedNonEmptyString.make("/Users/me/repos/lunacode"),
+        defaultModelSelection: null,
+        scripts: [],
+      } as unknown as EnvironmentProject,
+    ];
+    testState.lastScopeFilter = undefined;
+
+    await using screen = await render(<LunaUsageAnalyticsPanel embedded />);
+
+    expect(
+      screen.container.querySelector('[data-luna-usage-account-filter="true"]'),
+    ).not.toBeNull();
+    expect(
+      screen.container.querySelector('[data-luna-usage-project-filter="true"]'),
+    ).not.toBeNull();
+
+    const projectRow = screen.container.querySelector(
+      '[data-luna-usage-project-row="workspace:/Users/me/repos/lunacode"]',
+    ) as HTMLButtonElement | null;
+    expect(projectRow).not.toBeNull();
+    expect(projectRow?.textContent).toContain("LunaCode Repo");
+
+    await act(() => {
+      projectRow!.click();
+    });
+
+    expect(
+      (
+        testState as {
+          lastScopeFilter?: { readonly projectFilter?: readonly string[] | undefined };
+        }
+      ).lastScopeFilter?.projectFilter,
+    ).toEqual(["/Users/me/repos/lunacode"]);
+    const resetBtn = screen.container.querySelector(
+      '[data-luna-usage-scope-reset="true"]',
+    ) as HTMLButtonElement | null;
+    expect(resetBtn).not.toBeNull();
+
+    await act(() => {
+      resetBtn!.click();
+    });
+
+    expect(testState.lastScopeFilter).toBeUndefined();
   });
 });

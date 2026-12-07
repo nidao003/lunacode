@@ -131,6 +131,7 @@ interface TranscriptSource {
   readonly volumeId: string;
   readonly physicalSourceId?: string;
   readonly fileName?: string;
+  readonly instanceIds?: readonly ProviderInstanceId[];
 }
 
 const RatesCacheFile = Schema.Struct({
@@ -751,29 +752,52 @@ export const make = Effect.gen(function* () {
   ) {
     const dirs: Array<TranscriptSource> = [];
     const pending: Array<ScannedDir> = [];
-    const seen = new Set<string>();
+    const seenDirEntries = new Map<string, { readonly instanceIds: Set<ProviderInstanceId> }>();
+    const seenPendingEntries = new Map<string, { readonly instanceIds: Set<ProviderInstanceId> }>();
+    const dirEntriesByKey: Array<{
+      readonly key: string;
+      readonly provider: UsageProviderKind;
+      readonly format: TranscriptUsageFormat<unknown>;
+      readonly dir: string;
+      readonly volumeId: string;
+      readonly physicalSourceId?: string;
+      readonly fileName?: string;
+      readonly instanceIds: Set<ProviderInstanceId>;
+    }> = [];
+    const pendingEntriesByKey: Array<{
+      readonly provider: UsageProviderKind;
+      readonly dir: string;
+      readonly volumeId: string;
+      readonly refreshing: true;
+      readonly instanceIds: Set<ProviderInstanceId>;
+    }> = [];
     const sources = yield* Effect.forEach(transcriptReaders, ({ driver, reader }) =>
       Effect.gen(function* () {
-        const directories = yield* Effect.forEach(
+        const instanceEntries = yield* Effect.forEach(
           yield* usageInstances(driver, settings),
-          (instance) => reader.directories(instance, { awaitRefresh }),
+          (instance) =>
+            reader
+              .directories(instance, { awaitRefresh })
+              .pipe(Effect.map((entries) => ({ instanceId: instance.instanceId, entries }))),
         );
         return {
           provider: reader.provider,
           format: reader.format,
-          directories: directories.flat(),
+          directories: instanceEntries.flatMap(({ instanceId, entries }) =>
+            entries.map((entry) => ({ ...entry, instanceId })),
+          ),
         };
       }),
     );
     // The retired ACP driver still has transcripts on disk. Honor existing usage grants.
     const grokDirectories = yield* Effect.forEach(
-      Object.values(settings.providerInstances).filter(
-        (instance) =>
+      Object.entries(settings.providerInstances).filter(
+        ([, instance]) =>
           instance.driver === "grok" &&
           instance.usageAccess === "allowed" &&
           grokInstanceEnabled(instance),
       ),
-      (instance) =>
+      ([id, instance]) =>
         Effect.gen(function* () {
           const environment = yield* mergeProviderInstanceEnvironment(
             instance.environment?.filter(({ name }) => name.toUpperCase() === "GROK_HOME"),
@@ -786,17 +810,29 @@ export const make = Effect.gen(function* () {
               "sessions",
             ),
             fileName: "updates.jsonl",
+            instanceId: ProviderInstanceId.make(id),
           };
         }),
     );
     sources.push({ provider: "grok", format: grokUsageFormat, directories: grokDirectories });
     for (const { provider, format, directories } of sources) {
-      for (const { dir: directory, fileName, refreshing } of directories) {
+      for (const { dir: directory, fileName, refreshing, instanceId } of directories) {
         if (refreshing) {
           const key = `${provider}\0${directory}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          pending.push({ provider, dir: directory, volumeId: "", files: [], refreshing });
+          const existing = seenPendingEntries.get(key);
+          if (existing !== undefined) {
+            existing.instanceIds.add(instanceId);
+            continue;
+          }
+          const instanceIds = new Set<ProviderInstanceId>([instanceId]);
+          seenPendingEntries.set(key, { instanceIds });
+          pendingEntriesByKey.push({
+            provider,
+            dir: directory,
+            volumeId: "",
+            refreshing,
+            instanceIds,
+          });
           continue;
         }
         const sourceKey = provider + "\0" + directory;
@@ -804,6 +840,12 @@ export const make = Effect.gen(function* () {
         const dir = yield* fileSystem
           .realPath(directory)
           .pipe(Effect.orElseSucceed(() => previous?.dir ?? directory));
+        const key = `${provider}\0${dir}`;
+        const existing = seenDirEntries.get(key);
+        if (existing !== undefined) {
+          existing.instanceIds.add(instanceId);
+          continue;
+        }
         const currentVolumeId = yield* Effect.promise(() => readDirectoryVolumeId(dir));
         const needsHistoryCheck =
           previous?.dir === dir &&
@@ -830,19 +872,43 @@ export const make = Effect.gen(function* () {
           sourceCache.set(sourceKey, { dir, volumeId });
           cacheDirty = true;
         }
-        const key = `${provider}\0${dir}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
         const sourceId = yield* physicalSourceId(dir);
-        dirs.push({
+        const instanceIds = new Set<ProviderInstanceId>([instanceId]);
+        seenDirEntries.set(key, { instanceIds });
+        dirEntriesByKey.push({
+          key,
           provider,
           format,
           dir,
           volumeId,
           ...(sourceId === undefined ? {} : { physicalSourceId: sourceId }),
           ...(fileName === undefined ? {} : { fileName }),
+          instanceIds,
         });
       }
+    }
+    for (const entry of dirEntriesByKey) {
+      dirs.push({
+        provider: entry.provider,
+        format: entry.format,
+        dir: entry.dir,
+        volumeId: entry.volumeId,
+        ...(entry.physicalSourceId === undefined
+          ? {}
+          : { physicalSourceId: entry.physicalSourceId }),
+        ...(entry.fileName === undefined ? {} : { fileName: entry.fileName }),
+        instanceIds: [...entry.instanceIds],
+      });
+    }
+    for (const entry of pendingEntriesByKey) {
+      pending.push({
+        provider: entry.provider,
+        dir: entry.dir,
+        volumeId: entry.volumeId,
+        files: [],
+        refreshing: entry.refreshing,
+        instanceIds: [...entry.instanceIds],
+      });
     }
     return { dirs, pending };
   });
@@ -988,6 +1054,8 @@ export const make = Effect.gen(function* () {
       input.untilDay,
       input.resolution ?? "day",
       input.modelFilter ?? null,
+      input.sourcePaths ?? null,
+      input.projectFilter ?? null,
       persistedSummarySettings(settings),
     ]);
 
@@ -1365,6 +1433,7 @@ export const make = Effect.gen(function* () {
     /** Every transcript path the walk listed, in walk order, whatever its mtime. */
     readonly walked?: readonly string[];
     readonly refreshing?: true;
+    readonly instanceIds?: readonly ProviderInstanceId[];
   }
 
   const scanTranscriptDir = Effect.fn("UsageService.scanTranscriptDir")(function* (
@@ -1372,12 +1441,13 @@ export const make = Effect.gen(function* () {
     windowStartMs: number,
     fromMemory: boolean,
   ) {
-    const { provider, format, dir, volumeId, physicalSourceId, fileName } = source;
+    const { provider, format, dir, volumeId, physicalSourceId, fileName, instanceIds } = source;
     const identity = {
       provider,
       dir,
       volumeId,
       ...(physicalSourceId === undefined ? {} : { physicalSourceId }),
+      ...(instanceIds === undefined || instanceIds.length === 0 ? {} : { instanceIds }),
     };
     const exists = yield* fileSystem
       .exists(dir)
@@ -1586,6 +1656,8 @@ export const make = Effect.gen(function* () {
       input.sinceTime ?? null,
       input.untilTime ?? null,
       input.modelFilter ?? null,
+      input.sourcePaths ?? null,
+      input.projectFilter ?? null,
       settings,
       ratesVer,
       cacheVer,
@@ -1937,6 +2009,10 @@ export const make = Effect.gen(function* () {
     const rateModelResolver = (provider: UsageProviderKind, model: string) =>
       providerRateModels.get(provider)?.(model);
 
+    const sourcePathSet = input.sourcePaths === undefined ? undefined : new Set(input.sourcePaths);
+    const projectFilterSet =
+      input.projectFilter === undefined ? undefined : new Set(input.projectFilter);
+
     const aggregator = new UsageAggregator({
       timeZone: input.timeZone,
       sinceDay: input.sinceDay,
@@ -1948,6 +2024,8 @@ export const make = Effect.gen(function* () {
       modelAliases,
       rateModel: rateModelResolver,
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
+      ...(sourcePathSet === undefined ? {} : { sourcePaths: sourcePathSet }),
+      ...(projectFilterSet === undefined ? {} : { projectFilter: projectFilterSet }),
     });
 
     let resolvedAny = false;
@@ -2090,6 +2168,7 @@ export const make = Effect.gen(function* () {
         message,
         refreshing,
         hostId: sourceHostId,
+        instanceIds,
       },
     ] of scannedDirs.entries()) {
       let scannedFiles = 0;
@@ -2104,6 +2183,7 @@ export const make = Effect.gen(function* () {
         const cached = activeCachedFiles.get(file);
         const canUseRollup =
           isDaily &&
+          projectFilterSet === undefined &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
           !duplicateCachedFiles.has(cached) &&
@@ -2136,6 +2216,9 @@ export const make = Effect.gen(function* () {
               counted = true;
               for (const sessionId of bucket.sessionIds) sessionIds.add(sessionId);
             }
+          }
+          for (const projectBucket of rollup.projects ?? []) {
+            aggregator.addPreAggregatedProject(projectBucket, dir);
           }
           continue;
         }
@@ -2218,6 +2301,7 @@ export const make = Effect.gen(function* () {
         ...(refreshing || (fromMemory && counted && transcriptFormats.has(provider))
           ? { refreshing: true }
           : {}),
+        ...(instanceIds !== undefined && instanceIds.length > 0 ? { instanceIds } : {}),
       });
     }
 
@@ -2277,6 +2361,7 @@ export const make = Effect.gen(function* () {
       sinceDay: input.sinceDay,
       untilDay: input.untilDay,
       buckets: aggregated.buckets,
+      projects: aggregated.projects,
       sources,
       pricing: summaryPricing,
       scanDurationMs: Math.max(0, finishedAtMs - startedAtMs),
@@ -2343,15 +2428,37 @@ export const make = Effect.gen(function* () {
       input.awaitRefresh === true,
       provisional,
       input.modelFilter ?? null,
+      input.sourcePaths ?? null,
+      input.projectFilter ?? null,
       !provisional ? (input.maxStaleMs ?? 0) : 0,
     ]);
+
+  const canonicalScopeValues = (
+    values: readonly string[] | undefined,
+  ): readonly string[] | undefined => {
+    if (values === undefined) return undefined;
+    return [...new Set(values)].sort();
+  };
 
   const readSummary = Effect.fn("UsageService.readSummary")(function* (
     requested: UsageSummaryInput,
   ) {
-    const { modelFilter: requestedFilter, ifRevision, ...unfiltered } = requested;
+    const {
+      modelFilter: requestedFilter,
+      sourcePaths: requestedSourcePaths,
+      projectFilter: requestedProjectFilter,
+      ifRevision,
+      ...unfiltered
+    } = requested;
     const modelFilter = canonicalModelFilter(requestedFilter);
-    const input = modelFilter === undefined ? unfiltered : { ...unfiltered, modelFilter };
+    const sourcePaths = canonicalScopeValues(requestedSourcePaths);
+    const projectFilter = canonicalScopeValues(requestedProjectFilter);
+    const input: UsageSummaryInput = {
+      ...unfiltered,
+      ...(modelFilter === undefined ? {} : { modelFilter }),
+      ...(sourcePaths === undefined ? {} : { sourcePaths }),
+      ...(projectFilter === undefined ? {} : { projectFilter }),
+    };
     const settings = yield* readSettings;
     const provisional = input.provisional === true && input.awaitRefresh !== true;
     const key = scanKey(input, settings, provisional);
@@ -2405,6 +2512,8 @@ function computeUsageSummaryRevision(input: UsageSummaryInput, buckets: unknown)
         input.sinceTime ?? null,
         input.untilTime ?? null,
         input.modelFilter ?? null,
+        input.sourcePaths ?? null,
+        input.projectFilter ?? null,
         buckets,
       ]),
     )

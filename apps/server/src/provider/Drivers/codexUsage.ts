@@ -4,6 +4,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import {
+  normalizeUsageCwd,
   parseTimestampMs,
   type ProviderUsageReader,
   type TranscriptUsageFormat,
@@ -82,6 +83,7 @@ const CodexUnreportedRequest = Schema.Struct({
   turnId: Schema.String,
   speed: CodexSpeed,
   sawThreadSettings: Schema.Boolean,
+  cwd: Schema.optionalKey(Schema.String),
   usage: CodexTokenUsage,
 });
 type CodexUnreportedRequest = typeof CodexUnreportedRequest.Type;
@@ -155,6 +157,7 @@ export const CodexScanState = Schema.Struct({
   modelProvider: Schema.mutableKey(Schema.String),
   turnId: Schema.mutableKey(Schema.String),
   sawThreadSettings: Schema.mutableKey(Schema.Boolean),
+  cwd: Schema.mutableKey(Schema.optionalKey(Schema.String)),
   suppressingForkCopies: Schema.mutableKey(Schema.Boolean),
   forkCopyAnchorMs: Schema.mutableKey(Schema.Finite),
 });
@@ -235,6 +238,8 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
     if (typeof payloadRecord["model_provider"] === "string") {
       state.modelProvider = payloadRecord["model_provider"];
     }
+    const metaCwd = normalizeUsageCwd(payloadRecord["cwd"]);
+    if (metaCwd !== undefined) state.cwd = metaCwd;
     const metaTimestampMs = parseTimestampMs(record["timestamp"]);
     if (metaTimestampMs !== null && isForkedSessionMeta(payloadRecord)) {
       state.suppressingForkCopies = true;
@@ -246,6 +251,8 @@ function parseCodexRecord(parsed: unknown, state: CodexScanState): readonly Usag
   if (record["type"] === "turn_context") {
     state.requestLedgerActive = false;
     if (typeof payloadRecord["model"] === "string") state.model = payloadRecord["model"];
+    const turnCwd = normalizeUsageCwd(payloadRecord["cwd"]);
+    if (turnCwd !== undefined) state.cwd = turnCwd;
     // Model carry is useful for usage, but history recovery needs this context's own identity.
     state.turnId =
       typeof payloadRecord["turn_id"] === "string" &&
@@ -440,13 +447,14 @@ function codexAttribution(state: CodexScanState, timestampMs: number): CodexRequ
     turnId: state.turnId,
     speed: state.speed,
     sawThreadSettings: state.sawThreadSettings,
+    ...(state.cwd !== undefined ? { cwd: state.cwd } : {}),
   };
 }
 
 function codexRequestRecord(
   state: CodexScanState,
   usage: CodexTokenUsage,
-  { timestampMs, model, turnId, speed, sawThreadSettings }: CodexRequestAttribution,
+  { timestampMs, model, turnId, speed, sawThreadSettings, cwd }: CodexRequestAttribution,
 ): UsageRecord {
   const inputTokens = usage.input_tokens;
   const cachedInputTokens = usage.cached_input_tokens;
@@ -463,11 +471,13 @@ function codexRequestRecord(
     reasoningTokens: usage.reasoning_output_tokens,
   };
 
+  const resolvedCwd = cwd ?? state.cwd;
   return {
     provider: "codex",
     timestampMs,
     model,
     sessionId: state.sessionId,
+    ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}),
     totals,
     reportedCostUsd: null,
     speed,
@@ -496,6 +506,7 @@ export const codexUsageFormat: TranscriptUsageFormat<CodexScanState> = {
       type: true,
       id: true,
       session_id: true,
+      cwd: true,
       model_provider: true,
       turn_id: true,
       response_id: true,

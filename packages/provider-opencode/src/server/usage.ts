@@ -1,7 +1,9 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off - Uses nanosecond stat timestamps (mtimeNs/ctimeNs) for reliable snapshot caching.
 import * as NodeFSP from "node:fs/promises";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
+  normalizeUsageCwd,
   totalTokens,
   type ProviderUsageReader,
   type UsageRecord,
@@ -77,12 +79,14 @@ function parseOpenCodeMessage(
   const cost = message.cost;
   const prefix = LITELLM_PREFIXES.get(providerId);
   const free = OPENCODE_GATEWAYS.has(providerId) && model.endsWith("-free");
+  const cwd = normalizeUsageCwd(object(message.path).cwd);
   return {
     provider: "opencode",
     timestampMs,
     model,
     ...(prefix !== undefined && !model.includes("/") ? { rateModel: `${prefix}/${model}` } : {}),
     sessionId: fallback.sessionId || text(message.sessionID),
+    ...(cwd !== undefined ? { cwd } : {}),
     totals,
     // OpenCode records zero for unknown rates and paid subscriptions alike, so only its own
     // gateways' free models report zero; shared pricing estimates every other zero.
@@ -164,6 +168,7 @@ type SerializedOpenCodeRecord = readonly [
   reasoningTokens: number,
   reportedCostUsd: number | null,
   dedupeKey: string | null,
+  cwdIndex?: number | null,
 ];
 
 interface SerializedOpenCodeSnapshot {
@@ -191,19 +196,37 @@ function encodeOpenCodeCache(snapshots: ReadonlyMap<string, CachedDatabaseSnapsh
       s: snapshot.fullStamp,
       c: snapshot.coveredSinceMs,
       ...(snapshot.missingTables ? { mt: true as const } : {}),
-      r: snapshot.records.map((record) => [
-        record.timestampMs,
-        intern(record.model),
-        record.rateModel === undefined ? null : intern(record.rateModel),
-        intern(record.sessionId),
-        record.totals.uncachedInputTokens,
-        record.totals.cachedInputTokens,
-        record.totals.cacheCreationTokens,
-        record.totals.outputTokens,
-        record.totals.reasoningTokens,
-        record.reportedCostUsd,
-        record.dedupeKey,
-      ]),
+      r: snapshot.records.map((record): SerializedOpenCodeRecord => {
+        if (record.cwd !== undefined) {
+          return [
+            record.timestampMs,
+            intern(record.model),
+            record.rateModel === undefined ? null : intern(record.rateModel),
+            intern(record.sessionId),
+            record.totals.uncachedInputTokens,
+            record.totals.cachedInputTokens,
+            record.totals.cacheCreationTokens,
+            record.totals.outputTokens,
+            record.totals.reasoningTokens,
+            record.reportedCostUsd,
+            record.dedupeKey,
+            intern(record.cwd),
+          ];
+        }
+        return [
+          record.timestampMs,
+          intern(record.model),
+          record.rateModel === undefined ? null : intern(record.rateModel),
+          intern(record.sessionId),
+          record.totals.uncachedInputTokens,
+          record.totals.cachedInputTokens,
+          record.totals.cacheCreationTokens,
+          record.totals.outputTokens,
+          record.totals.reasoningTokens,
+          record.reportedCostUsd,
+          record.dedupeKey,
+        ];
+      }),
     };
   }
   return JSON.stringify({ version: OPENCODE_CACHE_VERSION, strings, databases });
@@ -241,7 +264,7 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
     const records: UsageRecord[] = [];
     let valid = true;
     for (const row of entry.r) {
-      if (!Array.isArray(row) || row.length !== 11) {
+      if (!Array.isArray(row) || (row.length !== 11 && row.length !== 12)) {
         valid = false;
         break;
       }
@@ -257,15 +280,18 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         reasoningTokens,
         reportedCostUsd,
         dedupeKey,
+        cwdIndex,
       ] = row as readonly unknown[];
       const model = stringAt(modelIndex);
       const rateModel = rateModelIndex === null ? undefined : stringAt(rateModelIndex);
       const sessionId = stringAt(sessionIndex);
+      const cwd = cwdIndex === undefined || cwdIndex === null ? undefined : stringAt(cwdIndex);
       if (
         !isFiniteNumber(timestampMs) ||
         model === undefined ||
         (rateModelIndex !== null && rateModel === undefined) ||
         sessionId === undefined ||
+        (cwdIndex !== undefined && cwdIndex !== null && cwd === undefined) ||
         !isFiniteNumber(uncachedInputTokens) ||
         !isFiniteNumber(cachedInputTokens) ||
         !isFiniteNumber(cacheCreationTokens) ||
@@ -283,6 +309,7 @@ function decodeOpenCodeCache(document: unknown): Map<string, CachedDatabaseSnaps
         model,
         ...(rateModel === undefined ? {} : { rateModel }),
         sessionId,
+        ...(cwd === undefined ? {} : { cwd }),
         totals: {
           uncachedInputTokens,
           cachedInputTokens,
@@ -637,6 +664,7 @@ export const readOpenCodeUsage = Effect.fn("readOpenCodeUsage")(function* (
                  'tokens', data -> '$.tokens', 'cost', data -> '$.cost',
                  'model', data -> '$.model', 'modelID', data -> '$.modelID',
                  'providerID', data -> '$.providerID',
+                 'path', data -> '$.path',
                  'time', data -> '$.time', 'id', data -> '$.id', 'sessionID', data -> '$.sessionID'
                ) AS data
                FROM ${table}
@@ -866,8 +894,17 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
     if (stateDir !== undefined) yield* loadDiskCacheForStateDir(stateDir);
     const path = yield* Path.Path;
     const roots = new Set<string>();
+    const instanceIdsByDir = new Map<string, Set<ProviderInstanceId>>();
     for (const instance of instances) {
-      for (const root of yield* resolveOpenCodeDataDirs(instance.environment)) roots.add(root);
+      for (const root of yield* resolveOpenCodeDataDirs(instance.environment)) {
+        roots.add(root);
+        let ids = instanceIdsByDir.get(root);
+        if (ids === undefined) {
+          ids = new Set();
+          instanceIdsByDir.set(root, ids);
+        }
+        ids.add(instance.instanceId);
+      }
     }
     const filterFiles = (
       files: readonly { readonly path: string; readonly records: readonly UsageRecord[] }[],
@@ -881,6 +918,8 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
       roots,
       (dir) =>
         Effect.gen(function* () {
+          const instanceIds = [...(instanceIdsByDir.get(dir) ?? [])];
+          const instanceField = instanceIds.length > 0 ? { instanceIds } : {};
           const cachedRoot = rootScanCache.get(dir);
           if (
             maxStaleMs !== undefined &&
@@ -891,6 +930,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
           ) {
             return {
               dir,
+              ...instanceField,
               files: cachedRoot.missing && !cachedRoot.error ? null : filterFiles(cachedRoot.files),
               status: cachedRoot.error ? ("partial" as const) : ("ok" as const),
               ...(cachedRoot.error ? { message: "Some OpenCode history could not be read." } : {}),
@@ -902,6 +942,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
                 cachedRoot.missing && !cachedRoot.error ? null : filterFiles(cachedRoot.files);
               return {
                 dir,
+                ...instanceField,
                 files: filtered,
                 status: cachedRoot.error ? ("partial" as const) : ("ok" as const),
                 ...(cachedRoot.error
@@ -955,6 +996,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
               if (dedupedFiles.some((file) => file.records.length > 0)) {
                 return {
                   dir,
+                  ...instanceField,
                   files: dedupedFiles,
                   status: hasMissingTables ? ("partial" as const) : ("ok" as const),
                   ...(hasMissingTables
@@ -973,6 +1015,7 @@ export const openCodeUsageReader: ProviderUsageReader<OpenCodeSettings, OpenCode
           );
           return {
             dir,
+            ...instanceField,
             files: result.missing && !result.error ? null : result.files,
             status: result.error ? ("partial" as const) : ("ok" as const),
             ...(result.error ? { message: "Some OpenCode history could not be read." } : {}),

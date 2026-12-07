@@ -10279,6 +10279,7 @@
   "d11234c744676a1e": [["label"], " 표시"],
   "7a1900b7ac10f58e": [["label"], " 열기"],
   "3fd4e46535dc2a6a": "Could not apply permission mode",
+  "0680c5d53bd6e0c9": "Wait for the current turn to finish, or press Stop, then try again.",
   "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
   "7c2deafa0f649acf": [
     "이 메시지를 복원하기 전에 초안에서 첨부 파일을 제거하세요. 메시지에는 첨부 파일을 최대 ",

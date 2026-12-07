@@ -846,3 +846,67 @@ it("keeps the footer permissions button visible on started threads and saves cha
     ),
   );
 });
+
+it("releases a stale queued permission mode on rejection so the next send succeeds", async () => {
+  await page.viewport(1280, 800);
+  const thread = threadWithHistory("thread-runtime-release", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => command.type === "thread.runtime-mode.set",
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const threadRef = { environmentId: ENVIRONMENT_ID, threadId: thread.id } as const;
+  useComposerDraftStore.getState().setRuntimeMode(threadRef, "approval-required");
+
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    router: false,
+  });
+
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Permissions: Supervised" })).toBeVisible();
+
+  const editor = page.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  await userEvent.keyboard("Continue without stopping background work{Enter}");
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().map((command) => command.type)).toContain(
+      "thread.runtime-mode.set",
+    ),
+  );
+  await rejectPendingCommand(
+    "The current session is still running background agents or commands, and this change would end them.",
+  );
+
+  await expect
+    .element(
+      page.getByText(
+        "The current session is still running background agents or commands, and this change would end them.",
+      ),
+    )
+    .toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: Full access" }))
+    .toBeVisible();
+  expect(useComposerDraftStore.getState().getComposerDraft(threadRef)?.runtimeMode ?? null).toBe(
+    null,
+  );
+
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+    ).toHaveLength(1),
+  );
+  expect(
+    dispatchedCommands().filter((command) => command.type === "thread.runtime-mode.set"),
+  ).toHaveLength(1);
+});

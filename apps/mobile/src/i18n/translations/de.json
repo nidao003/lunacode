@@ -10969,6 +10969,7 @@
   "d11234c744676a1e": [["label"], " anzeigen"],
   "7a1900b7ac10f58e": [["label"], " öffnen"],
   "3fd4e46535dc2a6a": "Could not apply permission mode",
+  "0680c5d53bd6e0c9": "Wait for the current turn to finish, or press Stop, then try again.",
   "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
   "7c2deafa0f649acf": [
     "Entferne Anhänge aus dem Entwurf, bevor du diese Nachricht wiederherstellst. Nachrichten können höchstens ",

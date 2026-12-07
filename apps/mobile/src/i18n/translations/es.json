@@ -10940,6 +10940,7 @@
   "d11234c744676a1e": ["Mostrar ", ["label"]],
   "7a1900b7ac10f58e": ["Abrir ", ["label"]],
   "3fd4e46535dc2a6a": "Could not apply permission mode",
+  "0680c5d53bd6e0c9": "Wait for the current turn to finish, or press Stop, then try again.",
   "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
   "7c2deafa0f649acf": [
     "Quita adjuntos del borrador antes de restaurar este mensaje. Los mensajes pueden tener como máximo ",

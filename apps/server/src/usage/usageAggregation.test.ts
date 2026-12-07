@@ -193,4 +193,36 @@ describe("UsageAggregator", () => {
     expect(result.buckets[0]?.costUsd).toBeCloseTo(0.00925, 9);
     expect(result.buckets[0]?.unpricedRecords).toBe(0);
   });
+
+  it("collects per-project totals before projectFilter narrows buckets and filters by sourcePaths", () => {
+    const aggregator = new UsageAggregator({
+      timeZone: "UTC",
+      sinceDay: "2026-08-01",
+      untilDay: "2026-08-31",
+      rates,
+      sourcePaths: new Set(["/work/.claude"]),
+      projectFilter: new Set(["/repos/alpha"]),
+    });
+    aggregator.add(
+      record({ cwd: "/repos/alpha", sessionId: "s-alpha", dedupeKey: "k-alpha" }),
+      "/work/.claude",
+    );
+    aggregator.add(
+      record({ cwd: "/repos/beta", sessionId: "s-beta", dedupeKey: "k-beta" }),
+      "/work/.claude",
+    );
+    aggregator.add(
+      record({ cwd: "/repos/alpha", sessionId: "s-personal", dedupeKey: "k-personal" }),
+      "/personal/.claude",
+    );
+    const result = aggregator.finish();
+
+    expect(result.buckets).toHaveLength(1);
+    expect(result.buckets[0]?.sourcePath).toBe("/work/.claude");
+    expect(result.buckets[0]?.sessions).toBe(1);
+    expect(result.projects.map((p) => p.cwd)).toEqual(["/repos/alpha", "/repos/beta"]);
+    expect(
+      result.projects.every((p) => p.sourcePaths?.includes("/personal/.claude") === false),
+    ).toBe(true);
+  });
 });

@@ -94,7 +94,10 @@ export interface LunaDiscussionTurnRunner {
     readonly prompt: string;
     readonly agentStore: LunaDiscussionAgentLookup;
     readonly onAwaitingChange: (awaiting: boolean) => Effect.Effect<void, never>;
-  }) => Effect.Effect<{ readonly content: string }, LunaDiscussionError>;
+  }) => Effect.Effect<
+    { readonly content: string; readonly threadId?: ThreadId },
+    LunaDiscussionError
+  >;
   readonly interruptMemberThread: (input: {
     readonly projectId?: ProjectId | undefined;
     readonly threadId: ThreadId;
@@ -109,6 +112,29 @@ export interface MakeLunaDiscussionServiceOptions {
 
 function discError(message: string): LunaDiscussionError {
   return new LunaDiscussionError({ message });
+}
+
+function formatLaunchFailure(err: unknown): string {
+  if (err && typeof err === "object") {
+    const record = err as { readonly message?: unknown; readonly cause?: unknown };
+    const base = typeof record.message === "string" ? record.message : String(err);
+    const cause = record.cause;
+    if (cause !== undefined) {
+      const detail =
+        cause instanceof Error
+          ? cause.message
+          : typeof cause === "string"
+            ? cause
+            : typeof (cause as { message?: unknown }).message === "string"
+              ? String((cause as { message?: unknown }).message)
+              : String(cause);
+      if (detail && detail !== base) {
+        return `${base} (${detail})`;
+      }
+    }
+    return base;
+  }
+  return String(err);
 }
 
 function assertValidDiscussionId(
@@ -393,18 +419,27 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
           .pipe(Effect.orElseSucceed(() => null));
 
         let runId: RunId | undefined;
+        let targetThreadId = input.member.threadId;
         let actualProjectId = existingShell?.projectId ?? projectId;
 
         if (!existingShell || existingShell.deletedAt !== null) {
+          // Tombstoned threads keep their ids in the event store, so recreate under a fresh id.
+          if (existingShell?.deletedAt !== null && existingShell !== null) {
+            targetThreadId = makeLunaDiscussionMemberThreadId(
+              input.discussion.id,
+              `${input.member.id}-${(yield* nextUuid).slice(0, 8)}`,
+            );
+            actualProjectId = projectId;
+          }
           const commandId = CommandId.make(yield* nextUuid);
           const messageId = MessageId.make(yield* nextUuid);
           const launched = yield* threadLaunchOpt.value
             .launch({
               commandId,
-              threadId: input.member.threadId,
-              reuseExistingThread: true,
+              threadId: targetThreadId,
               projectId,
               title: `[讨论] ${input.discussion.title} · ${input.member.label}`,
+              titleRenamed: true,
               modelSelection,
               runtimeMode: "approval-required",
               interactionMode: "plan",
@@ -417,24 +452,27 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
               createdBy: "system",
               creationSource: "server",
             })
-            .pipe(Effect.mapError((err) => discError(err.message)));
-          runId = launched.projection.runs.at(-1)?.id;
+            .pipe(Effect.mapError((err) => discError(formatLaunchFailure(err))));
+          runId =
+            launched.projection.runs.find((candidate) => candidate.userMessageId === messageId)
+              ?.id ?? launched.projection.runs.at(-1)?.id;
         } else {
           const commandId = CommandId.make(yield* nextUuid);
           const messageId = MessageId.make(yield* nextUuid);
           const sent = yield* threadManagement
             .sendToThread({
               projectId: actualProjectId,
-              threadId: input.member.threadId,
+              threadId: targetThreadId,
               commandId,
               messageId,
               text: input.prompt,
               attachments: [],
+              modelSelection,
               mode: "queue",
               createdBy: "system",
               creationSource: "server",
             })
-            .pipe(Effect.mapError((err) => discError(String(err))));
+            .pipe(Effect.mapError((err) => discError(formatLaunchFailure(err))));
           runId = sent.run.id;
         }
 
@@ -450,18 +488,18 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
           const waitRes = yield* threadManagement
             .waitForThread({
               projectId: actualProjectId,
-              threadId: input.member.threadId,
+              threadId: targetThreadId,
               runId,
               timeoutMs: WAIT_SLICE_MS,
             })
-            .pipe(Effect.mapError((err) => discError(String(err))));
+            .pipe(Effect.mapError((err) => discError(formatLaunchFailure(err))));
           if (!waitRes.timedOut) {
             finalRun = waitRes.run;
             break;
           }
           waitedMs += WAIT_SLICE_MS;
           const shell = yield* threadManagement
-            .getThreadShell(input.member.threadId)
+            .getThreadShell(targetThreadId)
             .pipe(Effect.orElseSucceed(() => null));
           const isAwaiting = shell?.pendingRuntimeRequest !== null;
           if (isAwaiting !== awaitingNotified) {
@@ -477,16 +515,27 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
         if (!finalRun) {
           return yield* discError(`成员「${input.member.label}」响应超时。`);
         }
-        if (finalRun.status === "failed" || finalRun.status === "cancelled") {
-          return yield* discError(`成员「${input.member.label}」运行终止（${finalRun.status}）。`);
-        }
 
         const records = yield* threadManagement
-          .getThreadRecords(input.member.threadId, ["messages", "turnItems", "providerTurns"])
-          .pipe(Effect.mapError((err) => discError(String(err))));
+          .getThreadRecords(targetThreadId, ["messages", "turnItems", "providerTurns"])
+          .pipe(Effect.mapError((err) => discError(formatLaunchFailure(err))));
+
+        if (finalRun.status !== "completed") {
+          const errorItem = records.turnItems
+            .filter((item) => item.runId === finalRun.id && item.type === "error")
+            .toSorted((left, right) => right.ordinal - left.ordinal)[0];
+          const detail = errorItem?.type === "error" ? errorItem.failure.message.trim() : "";
+          return yield* discError(
+            detail
+              ? `成员「${input.member.label}」运行失败（${finalRun.status}）：${detail}`
+              : `成员「${input.member.label}」运行终止（${finalRun.status}）。`,
+          );
+        }
+
         const extracted = subagentResultForRun(records, finalRun).text.trim();
         return {
           content: extracted || "（本轮未产出额外文本回复）",
+          ...(targetThreadId !== input.member.threadId ? { threadId: targetThreadId } : {}),
         };
       }),
 
@@ -665,10 +714,14 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       readonly memberId: string;
       readonly buildPrompt: (latest: LunaDiscussion, member: LunaDiscussionMember) => string;
     }>;
-  }) {
-    if (currentEpoch(input.discussionId) !== input.epoch) return;
+  }): Effect.fn.Return<{ readonly targetsCount: number; readonly succeededCount: number }> {
+    if (currentEpoch(input.discussionId) !== input.epoch) {
+      return { targetsCount: input.targets.length, succeededCount: 0 };
+    }
     const initial = yield* loadById(input.discussionId).pipe(Effect.option);
-    if (Option.isNone(initial)) return;
+    if (Option.isNone(initial)) {
+      return { targetsCount: input.targets.length, succeededCount: 0 };
+    }
 
     yield* mutateDiscussion(input.discussionId, (current, nowIso) => ({
       ...current,
@@ -677,6 +730,8 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       ),
       updatedAt: nowIso,
     })).pipe(Effect.ignore);
+
+    let succeededCount = 0;
 
     yield* Effect.forEach(
       input.targets,
@@ -710,7 +765,9 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           if (currentEpoch(input.discussionId) !== input.epoch) return;
 
           if (result._tag === "Success") {
+            succeededCount += 1;
             const turnId = yield* nextUuid;
+            const nextThreadId = result.success.threadId;
             yield* mutateDiscussion(input.discussionId, (cur, nowIso) => {
               const turn: LunaDiscussionTurn = {
                 id: turnId,
@@ -725,7 +782,13 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
               return {
                 ...cur,
                 members: cur.members.map((m) =>
-                  m.id === member.id ? { ...m, status: "done" as const } : m,
+                  m.id === member.id
+                    ? {
+                        ...m,
+                        ...(nextThreadId ? { threadId: nextThreadId } : {}),
+                        status: "done" as const,
+                      }
+                    : m,
                 ),
                 turns: [...cur.turns, turn],
                 updatedAt: nowIso,
@@ -744,6 +807,8 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
         }).pipe(Effect.ignore),
       { concurrency: "unbounded" },
     );
+
+    return { targetsCount: input.targets.length, succeededCount };
   });
 
   const runSynthesizeConclusion = Effect.fn("runSynthesizeConclusion")(function* (
@@ -797,6 +862,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
 
     if (res._tag === "Success") {
       const text = res.success.content;
+      const nextThreadId = res.success.threadId;
       const turnId = yield* nextUuid;
       yield* mutateDiscussion(discussionId, (d, nowIso) => {
         const turn: LunaDiscussionTurn = {
@@ -815,7 +881,13 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           phase: "done",
           conclusion: text,
           members: d.members.map((m) =>
-            m.id === leadLatest.id ? { ...m, status: "done" as const } : m,
+            m.id === leadLatest.id
+              ? {
+                  ...m,
+                  ...(nextThreadId ? { threadId: nextThreadId } : {}),
+                  status: "done" as const,
+                }
+              : m,
           ),
           turns: [...d.turns, turn],
           updatedAt: nowIso,
@@ -857,11 +929,15 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
         return;
       }
 
+      let batchResult: { readonly targetsCount: number; readonly succeededCount: number } = {
+        targetsCount: 0,
+        succeededCount: 0,
+      };
       if (disc.format === "research" && disc.phase === "research_planning") {
         const lead = resolveHostMember(disc);
         if (!lead) return;
         const investigators = disc.members.filter((m) => m.id !== lead.id);
-        yield* runParallelMemberBatch({
+        batchResult = yield* runParallelMemberBatch({
           discussionId,
           epoch,
           targets: [
@@ -889,7 +965,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
             ? buildMemberAliasMap(disc.members)
             : undefined;
         const assignments = parseResearchAssignments(planText, investigators, disc.topic, aliasMap);
-        yield* runParallelMemberBatch({
+        batchResult = yield* runParallelMemberBatch({
           discussionId,
           epoch,
           targets: investigators.map((member) => ({
@@ -905,7 +981,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           })),
         });
       } else if (disc.format === "review" && disc.phase === "review_inspecting") {
-        yield* runParallelMemberBatch({
+        batchResult = yield* runParallelMemberBatch({
           discussionId,
           epoch,
           targets: disc.members.map((member) => ({
@@ -919,7 +995,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           })),
         });
       } else if (disc.format === "review" && disc.phase === "review_round") {
-        yield* runParallelMemberBatch({
+        batchResult = yield* runParallelMemberBatch({
           discussionId,
           epoch,
           targets: disc.members.map((member) => ({
@@ -933,7 +1009,7 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           })),
         });
       } else {
-        yield* runParallelMemberBatch({
+        batchResult = yield* runParallelMemberBatch({
           discussionId,
           epoch,
           targets: disc.members.map((member) => ({
@@ -951,6 +1027,16 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
       if (currentEpoch(discussionId) !== epoch) return;
       const afterBatch = yield* loadById(discussionId).pipe(Effect.option);
       if (Option.isNone(afterBatch) || afterBatch.value.status !== "active") return;
+
+      // Pause on total batch failure so errors surface on the current round instead of advancing rounds.
+      if (batchResult.targetsCount > 0 && batchResult.succeededCount === 0) {
+        yield* mutateDiscussion(discussionId, (d, nowIso) => ({
+          ...d,
+          status: "paused",
+          updatedAt: nowIso,
+        })).pipe(Effect.ignore);
+        return;
+      }
 
       const nextStep = resolveNextStep(afterBatch.value);
       if (nextStep.action === "conclude") {

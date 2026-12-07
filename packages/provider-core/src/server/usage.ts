@@ -25,7 +25,19 @@ export interface UsageRecord {
   /** Number of underlying model requests summed into a turn summary when > 1. */
   readonly modelCalls?: number;
   readonly unresolvedServiceTierTurnId?: string;
+  readonly cwd?: string;
   readonly dedupeKey: string | null;
+}
+
+export function normalizeUsageCwd(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let trimmed = value.trim();
+  if (trimmed.length === 0) return undefined;
+  while (trimmed.length > 1 && (trimmed.endsWith("/") || trimmed.endsWith("\\"))) {
+    if (/^[A-Za-z]:[\\/]$/.test(trimmed)) break;
+    trimmed = trimmed.slice(0, -1);
+  }
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export const EMPTY_TOTALS: UsageTokenTotals = {
@@ -97,6 +109,7 @@ export interface ProviderUsageScan {
     | readonly { readonly path: string; readonly records: readonly UsageRecord[] }[]
     | null;
   readonly refreshing?: true;
+  readonly instanceIds?: readonly ProviderInstanceId[];
 }
 
 export interface ProviderUsageScanInput<Config> {

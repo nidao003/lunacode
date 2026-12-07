@@ -804,6 +804,13 @@ export interface AcpAdapterV2Flavor {
    * through `ACP_OPEN_REPLY_QUIET_LIMIT` instead of closing early.
    */
   readonly hasPendingReply?: (sessionId: string) => Effect.Effect<boolean>;
+  /**
+   * True when the agent still owns live background tasks for `sessionId` after a turn settled,
+   * keeping the idle timer from terminating the child process before those tasks report back.
+   */
+  readonly hasPendingBackgroundWork?: (sessionId: string) => Effect.Effect<boolean>;
+  /** Set when all background tasks started by this agent die if its child process exits. */
+  readonly backgroundTasksEndWithProcess?: true;
   /** The model the agent ran the session's latest reply on, when ACP does not report it. */
   readonly executedModel?: (sessionId: string) => Effect.Effect<string | undefined>;
   readonly assertComplete?: Effect.Effect<void, EffectAcpErrors.AcpError>;
@@ -12584,6 +12591,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (carryover !== null && carryover.subagents.some(acpSubagentHasPendingBackgroundWork)) {
             return true;
           }
+          if (
+            flavor.hasPendingBackgroundWork !== undefined &&
+            rootSessionId !== null &&
+            (yield* flavor.hasPendingBackgroundWork(rootSessionId))
+          ) {
+            return true;
+          }
           return false;
         });
         const sessionRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
@@ -12607,6 +12621,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }),
           ...(canReportBackgroundWork
             ? { hasPendingBackgroundWork: sessionHasPendingBackgroundWork }
+            : {}),
+          ...(flavor.backgroundTasksEndWithProcess === true
+            ? { backgroundTasksEndWithProcess: true as const }
             : {}),
           // Root-subscription probe: only T3's own trailing transcript reads. Replacement checks
           // (includeSubagents) keep the session-wide answer they used before this probe existed.

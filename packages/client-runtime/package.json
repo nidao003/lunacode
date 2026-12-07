@@ -796,6 +796,10 @@
       "types": "./src/lunacode/usageLimitsView.logic.ts",
       "default": "./src/lunacode/usageLimitsView.logic.ts"
     },
+    "./lunacode/usage-filters": {
+      "types": "./src/lunacode/usageFilters.logic.ts",
+      "default": "./src/lunacode/usageFilters.logic.ts"
+    },
     "./lunacode/multi-account": {
       "types": "./src/lunacode/multiAccount.logic.ts",
       "default": "./src/lunacode/multiAccount.logic.ts"

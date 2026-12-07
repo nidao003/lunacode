@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import {
+  normalizeUsageCwd,
   parseTimestampMs,
   tokenCount,
   totalTokens,
@@ -16,7 +17,10 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { PiSettings } from "../settings.ts";
 import { PI_ARGUMENTS_WITH_VALUES, resolvePiLaunchArgs } from "./mcpInjection.ts";
 
-const PiScanState = Schema.Struct({ sessionId: Schema.mutableKey(Schema.String) });
+const PiScanState = Schema.Struct({
+  sessionId: Schema.mutableKey(Schema.String),
+  cwd: Schema.mutableKey(Schema.optionalKey(Schema.String)),
+});
 const Usage = Schema.Struct({
   input: Schema.optional(Schema.Unknown),
   output: Schema.optional(Schema.Unknown),
@@ -28,7 +32,11 @@ const Usage = Schema.Struct({
 const Identity = { id: Schema.NonEmptyString, timestamp: Schema.String };
 const Model = { provider: Schema.NonEmptyString, model: Schema.NonEmptyString };
 const Entry = Schema.Union([
-  Schema.Struct({ type: Schema.Literal("session"), id: Schema.NonEmptyString }),
+  Schema.Struct({
+    type: Schema.Literal("session"),
+    id: Schema.NonEmptyString,
+    cwd: Schema.optional(Schema.String),
+  }),
   Schema.Struct({
     ...Identity,
     type: Schema.Literal("message"),
@@ -57,6 +65,8 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
   const entry = decoded.value;
   if (entry.type === "session") {
     state.sessionId = entry.id;
+    const cwd = normalizeUsageCwd(entry.cwd);
+    if (cwd !== undefined) state.cwd = cwd;
     return [];
   }
   const timestampMs = parseTimestampMs(entry.timestamp);
@@ -92,6 +102,7 @@ function parseRecord(parsed: unknown, state: typeof PiScanState.Type): readonly 
       model,
       ...(rateModel === undefined ? {} : { rateModel }),
       sessionId: state.sessionId,
+      ...(state.cwd !== undefined ? { cwd: state.cwd } : {}),
       totals,
       reportedCostUsd,
       speed: "standard",
@@ -106,6 +117,7 @@ export const piUsageFormat: TranscriptUsageFormat<typeof PiScanState.Type> = {
     type: true,
     id: true,
     timestamp: true,
+    cwd: true,
     provider: true,
     model: true,
     usage: true,

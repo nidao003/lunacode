@@ -2466,6 +2466,11 @@ export default function ChatView(props: ChatViewProps) {
         }),
         () => undefined,
       );
+      if (result._tag === "Success" || !isAtomCommandInterrupted(result)) {
+        useComposerDraftStore
+          .getState()
+          .releaseRuntimeMode(scopeThreadRef(environmentId, input.threadId), input.runtimeMode);
+      }
       if (result._tag === "Failure") {
         return result;
       }

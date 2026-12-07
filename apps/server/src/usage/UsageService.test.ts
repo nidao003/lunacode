@@ -3091,4 +3091,126 @@ describe("UsageService", () => {
         );
       }),
   );
+
+  it.effect(
+    "maps authorized account instanceIds onto sources and filters usage by account and project cwd",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-08-02T15:00:00Z"));
+        const rawHome = yield* Effect.promise(() =>
+          NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "usage-account-project-test-")),
+        );
+        const home = yield* Effect.promise(() => NodeFSP.realpath(rawHome));
+        yield* Effect.addFinalizer(() =>
+          Effect.promise(() => NodeFSP.rm(home, { recursive: true, force: true })),
+        );
+
+        const workDir = NodePath.join(home, "claude-work");
+        const personalDir = NodePath.join(home, "claude-personal");
+        const workAlphaFile = NodePath.join(workDir, "projects", "alpha", "s1.jsonl");
+        const workBetaFile = NodePath.join(workDir, "projects", "beta", "s2.jsonl");
+        const personalGammaFile = NodePath.join(personalDir, "projects", "gamma", "s3.jsonl");
+
+        const mkLine = (id: string, output: number, cwd: string) =>
+          JSON.stringify({
+            type: "assistant",
+            timestamp: "2026-08-02T10:00:00.000Z",
+            sessionId: `session-${id}`,
+            requestId: `req-${id}`,
+            cwd,
+            message: {
+              id: `msg-${id}`,
+              model: "claude-fable-5",
+              usage: {
+                input_tokens: 1,
+                cache_read_input_tokens: 0,
+                cache_creation_input_tokens: 0,
+                output_tokens: output,
+              },
+            },
+          }) + "\n";
+
+        yield* Effect.promise(async () => {
+          await NodeFSP.mkdir(NodePath.dirname(workAlphaFile), { recursive: true });
+          await NodeFSP.mkdir(NodePath.dirname(workBetaFile), { recursive: true });
+          await NodeFSP.mkdir(NodePath.dirname(personalGammaFile), { recursive: true });
+          await NodeFSP.writeFile(workAlphaFile, mkLine("1", 10, "/repos/alpha"));
+          await NodeFSP.writeFile(workBetaFile, mkLine("2", 20, "/repos/beta"));
+          await NodeFSP.writeFile(personalGammaFile, mkLine("3", 40, "/repos/alpha"));
+        });
+
+        const settings = {
+          providerInstances: {
+            [ProviderInstanceId.make("claude-work")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              config: { homePath: workDir },
+            },
+            [ProviderInstanceId.make("claude-personal")]: {
+              driver: ProviderDriverKind.make("claudeAgent"),
+              config: { homePath: personalDir },
+            },
+          },
+        };
+
+        yield* Effect.gen(function* () {
+          const service = yield* UsageService.make;
+          const all = yield* service.readSummary(WINDOW);
+          assert.strictEqual(totalOutputTokens(all), 70);
+          assert.deepStrictEqual(
+            all.sources
+              .filter((s) => s.fingerprint.provider === "claude")
+              .map((s) => s.instanceIds)
+              .toSorted(),
+            [
+              [ProviderInstanceId.make("claude-personal")],
+              [ProviderInstanceId.make("claude-work")],
+            ],
+          );
+          assert.deepStrictEqual(
+            (all.projects ?? []).map((p) => [p.cwd, p.totals.outputTokens]),
+            [
+              ["/repos/alpha", 50],
+              ["/repos/beta", 20],
+            ],
+          );
+
+          const workSource = all.sources.find((s) =>
+            s.instanceIds?.includes(ProviderInstanceId.make("claude-work")),
+          );
+          assert.isDefined(workSource);
+          const workSourcePath = workSource!.fingerprint.resolvedHomePath;
+
+          const workOnly = yield* service.readSummary({
+            ...WINDOW,
+            sourcePaths: [workSourcePath],
+          });
+          assert.strictEqual(totalOutputTokens(workOnly), 30);
+          assert.deepStrictEqual(
+            (workOnly.projects ?? []).map((p) => [p.cwd, p.totals.outputTokens]),
+            [
+              ["/repos/beta", 20],
+              ["/repos/alpha", 10],
+            ],
+          );
+
+          const workAlphaOnly = yield* service.readSummary({
+            ...WINDOW,
+            sourcePaths: [workSourcePath],
+            projectFilter: ["/repos/alpha"],
+          });
+          assert.strictEqual(totalOutputTokens(workAlphaOnly), 10);
+          assert.strictEqual(
+            workAlphaOnly.sources.reduce((sum, s) => sum + s.distinctSessions, 0),
+            1,
+          );
+          assert.deepStrictEqual(
+            (workAlphaOnly.projects ?? []).map((p) => p.cwd),
+            ["/repos/beta", "/repos/alpha"],
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(layerService({ prefix: "usage-account-project-test", home, settings })),
+        );
+      }),
+  );
 });

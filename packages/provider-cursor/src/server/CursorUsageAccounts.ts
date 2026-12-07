@@ -1,5 +1,5 @@
-import type { ProviderInstanceId } from "@t3tools/contracts";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
+import type { ProviderInstanceId } from "@t3tools/contracts";
 import type { ProviderUsageScan } from "@t3tools/provider-core/server/usage";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";
@@ -269,14 +269,25 @@ const make = Effect.gen(function* () {
   const scan: CursorUsageAccounts["Service"]["scan"] = Effect.fn("CursorUsageAccounts.scan")(
     function* ({ instances, windowStartMs, retentionCutoffMs, awaitRefresh }) {
       const apiKeys = yield* Effect.forEach(instances, ({ instanceId, environment }) =>
-        environment.CURSOR_API_KEY?.trim()
+        (environment.CURSOR_API_KEY?.trim()
           ? Effect.succeed(environment.CURSOR_API_KEY.trim())
           : readStoredCursorApiKey(instanceId).pipe(
               Effect.provideService(ProviderHost.ProviderHost, host),
               Effect.orElseSucceed(() => undefined),
-            ),
+            )
+        ).pipe(Effect.map((apiKey) => ({ instanceId, apiKey }))),
       );
-      const uniqueApiKeys = [...new Set(apiKeys.filter((apiKey) => apiKey !== undefined))];
+      const instanceIdsByApiKey = new Map<string, Set<ProviderInstanceId>>();
+      for (const { instanceId, apiKey } of apiKeys) {
+        if (apiKey === undefined) continue;
+        let ids = instanceIdsByApiKey.get(apiKey);
+        if (ids === undefined) {
+          ids = new Set();
+          instanceIdsByApiKey.set(apiKey, ids);
+        }
+        ids.add(instanceId);
+      }
+      const uniqueApiKeys = [...instanceIdsByApiKey.keys()];
       if (uniqueApiKeys.length > 0) {
         const sources: ReadonlyArray<ProviderUsageScan | null> = yield* Effect.forEach(
           uniqueApiKeys,
@@ -286,6 +297,12 @@ const make = Effect.gen(function* () {
               windowStartMs,
               retentionCutoffMs,
               awaitRefresh,
+            ).pipe(
+              Effect.map((source) => {
+                if (source === null) return null;
+                const instanceIds = [...(instanceIdsByApiKey.get(apiKey) ?? [])];
+                return instanceIds.length > 0 ? { ...source, instanceIds } : source;
+              }),
             ),
           { concurrency: 2 },
         );
@@ -298,8 +315,17 @@ const make = Effect.gen(function* () {
         for (const source of sources) {
           if (source === null) continue;
           const kept = byAccount.get(source.dir);
-          if (kept === undefined || rank(source) > rank(kept)) {
+          if (kept === undefined) {
             byAccount.set(source.dir, source);
+          } else {
+            const mergedInstanceIds = [
+              ...new Set([...(kept.instanceIds ?? []), ...(source.instanceIds ?? [])]),
+            ];
+            const winner = rank(source) > rank(kept) ? source : kept;
+            byAccount.set(
+              source.dir,
+              mergedInstanceIds.length > 0 ? { ...winner, instanceIds: mergedInstanceIds } : winner,
+            );
           }
         }
         return [...byAccount.values()];

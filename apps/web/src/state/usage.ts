@@ -39,6 +39,11 @@ export interface EnvironmentUsageStatus {
   readonly summary: UsageSummary | null;
 }
 
+export interface UsageScopeFilter {
+  readonly sourcePaths?: readonly string[] | undefined;
+  readonly projectFilter?: readonly string[] | undefined;
+}
+
 const usageByWindowAtom = Atom.family((windowKey: string) =>
   Atom.make((get): readonly EnvironmentUsageStatus[] => {
     const input = JSON.parse(windowKey) as UsageSummaryInput;
@@ -189,11 +194,28 @@ function deriveSelection(
   };
 }
 
+function sameOptionalArray(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function useUsage(
   input: UsageSummaryInput,
   selectedEnvironmentIds: ReadonlySet<EnvironmentId> | null = null,
   hiddenProviders: ReadonlySet<UsageProviderKind> = NO_HIDDEN_PROVIDERS,
+  scopeFilter?: UsageScopeFilter,
 ): UsageView {
+  const sourcePaths =
+    scopeFilter?.sourcePaths === undefined ? undefined : [...scopeFilter.sourcePaths].sort();
+  const projectFilter =
+    scopeFilter?.projectFilter === undefined ? undefined : [...scopeFilter.projectFilter].sort();
   const windowKey = JSON.stringify({
     sinceDay: input.sinceDay,
     untilDay: input.untilDay,
@@ -201,7 +223,17 @@ export function useUsage(
     resolution: input.resolution,
     sinceTime: input.sinceTime,
     untilTime: input.untilTime,
+    ...(sourcePaths === undefined ? {} : { sourcePaths }),
+    ...(projectFilter === undefined ? {} : { projectFilter }),
   });
+  const scopedInput: UsageSummaryInput =
+    sourcePaths === undefined && projectFilter === undefined
+      ? input
+      : {
+          ...input,
+          ...(sourcePaths === undefined ? {} : { sourcePaths }),
+          ...(projectFilter === undefined ? {} : { projectFilter }),
+        };
   const atom = usageByWindowAtom(windowKey);
   const environments = useAtomValue(atom);
   // Identity-based render sync needs a derivation retained by inputs across renders.
@@ -219,8 +251,9 @@ export function useUsage(
   }
   const { selectedEnvironments, merged } = current;
 
-  const refresh = (nextInput?: UsageSummaryInput) =>
-    refreshUsage({
+  const refresh = (nextInput?: UsageSummaryInput) => {
+    const base = nextInput ?? scopedInput;
+    return refreshUsage({
       registry: appAtomRegistry,
       server: serverEnvironment,
       presentations: environmentPresentations,
@@ -231,8 +264,16 @@ export function useUsage(
             readEnvironmentScope(environment.environmentId, AuthDiagnosticsReadScope),
         )
         .map(({ environmentId }) => environmentId),
-      input: nextInput ?? (JSON.parse(windowKey) as UsageSummaryInput),
+      input:
+        sourcePaths === undefined && projectFilter === undefined
+          ? base
+          : {
+              ...base,
+              ...(sourcePaths === undefined ? {} : { sourcePaths }),
+              ...(projectFilter === undefined ? {} : { projectFilter }),
+            },
     });
+  };
 
   const answeredCount = selectedEnvironments.filter(
     (environment) => environment.summary !== null,
@@ -246,6 +287,8 @@ export function useUsage(
     | (NonNullable<UsageView["shown"]> & {
         readonly selection: typeof selectedEnvironmentIds;
         readonly hidden: typeof hiddenProviders;
+        readonly sourcePaths: readonly string[] | undefined;
+        readonly projectFilter: readonly string[] | undefined;
       })
     | null
   >(null);
@@ -254,7 +297,9 @@ export function useUsage(
     (lastAnswered?.merged !== merged ||
       lastAnswered.window !== input ||
       !sameSet(lastAnswered.selection, selectedEnvironmentIds) ||
-      !sameSet(lastAnswered.hidden, hiddenProviders))
+      !sameSet(lastAnswered.hidden, hiddenProviders) ||
+      !sameOptionalArray(lastAnswered.sourcePaths, sourcePaths) ||
+      !sameOptionalArray(lastAnswered.projectFilter, projectFilter))
   ) {
     setLastAnswered({
       window: input,
@@ -262,12 +307,16 @@ export function useUsage(
       environments: selectedEnvironments,
       selection: selectedEnvironmentIds,
       hidden: hiddenProviders,
+      sourcePaths,
+      projectFilter,
     });
   }
   const kept =
     lastAnswered !== null &&
     sameSet(lastAnswered.selection, selectedEnvironmentIds) &&
-    sameSet(lastAnswered.hidden, hiddenProviders)
+    sameSet(lastAnswered.hidden, hiddenProviders) &&
+    sameOptionalArray(lastAnswered.sourcePaths, sourcePaths) &&
+    sameOptionalArray(lastAnswered.projectFilter, projectFilter)
       ? lastAnswered
       : null;
   const fresh = { window: input, merged, environments: selectedEnvironments };

@@ -172,10 +172,11 @@ vi.mock("./use-composer-drafts", async () => {
       state.draftText += `\n${input.text}`;
     }),
     replaceComposerDraftAttachments: vi.fn(),
+    releaseComposerDraftRuntimeMode: vi.fn(),
     setFreshSessionPending: vi.fn(),
-    undoComposerDraftMerge: vi.fn(),
+    undoComposerDraftMerge: vi.fn(async () => {}),
     updateComposerDraftSettings: vi.fn(),
-    waitForComposerDraftsLoaded: vi.fn(),
+    waitForComposerDraftsLoaded: vi.fn(async () => {}),
   };
 });
 
@@ -464,6 +465,31 @@ describe("compaction before a queued send", () => {
       expect.objectContaining({ commandId: "command", dispatchMode: "queue" }),
     ]);
     expect(remaining()).toEqual([]);
+  });
+
+  it("restores a queued message and releases its rejected runtime mode when background work blocks sync", async () => {
+    setOperateGrant("secondary", true);
+    const { releaseComposerDraftRuntimeMode } = await import("./use-composer-drafts");
+    vi.mocked(releaseComposerDraftRuntimeMode).mockClear();
+    const queued = message({ runtimeMode: "approval-required" });
+    await state.manager.enqueue(queued);
+    state.runtime.mockResolvedValueOnce(
+      AsyncResult.failure(
+        Cause.fail(
+          new Error(
+            "The current session is still running background agents or commands, and this change would end them.",
+          ),
+        ),
+      ),
+    );
+    await runDrain();
+
+    expect(state.start).not.toHaveBeenCalled();
+    expect(remaining()).toEqual([]);
+    expect(releaseComposerDraftRuntimeMode).toHaveBeenCalledWith(
+      "secondary:thread",
+      "approval-required",
+    );
   });
 });
 

@@ -180,6 +180,7 @@ const make = Effect.gen(function* () {
       readonly existingDirs: ReadonlySet<string>;
     },
     markRefreshing: boolean,
+    instanceIdsByDir?: ReadonlyMap<string, readonly ProviderInstanceId[]>,
   ): ProviderUsageScan[] => {
     const scanned: ProviderUsageScan[] = [];
     for (const dir of dirs) {
@@ -191,10 +192,12 @@ const make = Effect.gen(function* () {
         !exists && !failed ? null : result.files.filter((file) => file.root === dir);
       const hasRecords =
         filesForDir !== null && filesForDir.some((file) => file.records.length > 0);
+      const instanceIds = instanceIdsByDir?.get(dir);
       scanned.push({
         dir,
         files: filesForDir,
         status: failed ? "partial" : "ok",
+        ...(instanceIds && instanceIds.length > 0 ? { instanceIds } : {}),
         ...(failed ? { message: "Some Antigravity history could not be read." } : {}),
         ...(markRefreshing && hasRecords ? { refreshing: true as const } : {}),
       });
@@ -212,10 +215,20 @@ const make = Effect.gen(function* () {
     // No allowed instance means nothing to count, not even T3's own Antigravity profiles.
     if (instances.length === 0) return [];
     yield* ensureLoaded;
-    const roots: Array<string> = [];
-    for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
+    const rootEntries: Array<{
+      readonly root: string;
+      readonly instanceId?: ProviderInstanceId;
+    }> = [];
+    for (const instance of instances) {
+      for (const root of yield* dataRoots(instance.environment)) {
+        rootEntries.push({ root, instanceId: instance.instanceId });
+      }
+    }
     for (const { instanceId } of instances) {
-      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+      rootEntries.push({
+        root: path.join(yield* profileDirectory(instanceId), "antigravity-acp"),
+        instanceId,
+      });
     }
     const unreadProfiles = new Set<string>();
     for (const instanceId of unreadInstanceIds)
@@ -227,10 +240,13 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
     for (const profile of profiles) {
       const profileDir = path.join(profilesDir, profile);
-      if (!unreadProfiles.has(profileDir)) roots.push(path.join(profileDir, "antigravity-acp"));
+      if (!unreadProfiles.has(profileDir)) {
+        rootEntries.push({ root: path.join(profileDir, "antigravity-acp") });
+      }
     }
     const conversationDirs = new Set<string>();
-    for (const root of roots) {
+    const instanceIdsByDir = new Map<string, Set<ProviderInstanceId>>();
+    for (const { root, instanceId } of rootEntries) {
       const resolvedRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
       const nested = path.join(resolvedRoot, "conversations");
       const dir = (yield* fileSystem
@@ -238,8 +254,20 @@ const make = Effect.gen(function* () {
         .pipe(Effect.catchCause(() => Effect.succeed(false))))
         ? nested
         : resolvedRoot;
-      conversationDirs.add(yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir)));
+      const canonicalDir = yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir));
+      conversationDirs.add(canonicalDir);
+      if (instanceId !== undefined) {
+        let ids = instanceIdsByDir.get(canonicalDir);
+        if (ids === undefined) {
+          ids = new Set();
+          instanceIdsByDir.set(canonicalDir, ids);
+        }
+        ids.add(instanceId);
+      }
     }
+    const resolvedInstanceIdsByDir = new Map<string, readonly ProviderInstanceId[]>(
+      [...instanceIdsByDir.entries()].map(([dir, ids]) => [dir, [...ids]]),
+    );
     const dirs = [...conversationDirs];
     const rootsKey = dirs.join("\0");
 
@@ -248,7 +276,7 @@ const make = Effect.gen(function* () {
         Effect.provideService(Path.Path, path),
       );
       if (cachedResult.files.some((file) => file.records.length > 0)) {
-        return buildScanned(dirs, cachedResult, true);
+        return buildScanned(dirs, cachedResult, true, resolvedInstanceIdsByDir);
       }
     }
 
@@ -263,7 +291,7 @@ const make = Effect.gen(function* () {
       const cachedResult = yield* readAntigravityUsageFromCache(dirs, windowStartMs, cache).pipe(
         Effect.provideService(Path.Path, path),
       );
-      return buildScanned(dirs, cachedResult, false);
+      return buildScanned(dirs, cachedResult, false, resolvedInstanceIdsByDir);
     }
 
     return yield* scanLock.withPermit(
@@ -281,7 +309,7 @@ const make = Effect.gen(function* () {
             windowStartMs,
             cache,
           ).pipe(Effect.provideService(Path.Path, path));
-          return buildScanned(dirs, cachedResult, false);
+          return buildScanned(dirs, cachedResult, false, resolvedInstanceIdsByDir);
         }
         const result = yield* readAntigravityUsage(dirs, windowStartMs, cache).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -290,7 +318,7 @@ const make = Effect.gen(function* () {
         // Never mark a partial scan fresh; a transient DB lock must retry on the next read.
         cache.lastScannedAtMs = result.errors.length === 0 ? yield* Clock.currentTimeMillis : 0;
         if (cache.dirty) yield* schedulePersist;
-        return buildScanned(dirs, result, false);
+        return buildScanned(dirs, result, false, resolvedInstanceIdsByDir);
       }),
     );
   });

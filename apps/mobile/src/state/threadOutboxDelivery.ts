@@ -94,6 +94,7 @@ import {
   getComposerDraftSnapshot,
   mergeComposerDraftContent,
   replaceComposerDraftAttachments,
+  releaseComposerDraftRuntimeMode,
   removeDeliveredCloudQueuedMessage,
   undoComposerDraftMerge,
   updateComposerDraftSettings,
@@ -919,9 +920,16 @@ export function createThreadOutboxDelivery(): {
           createdAt: queuedMessage.createdAt,
         },
       });
-      if (AsyncResult.isFailure(runtimeResult)) {
-        reportCommandFailure(queuedMessage, runtimeResult, "settings-sync");
-        return yield* retryDelivery;
+      if (AsyncResult.isFailure(runtimeResult) && !hasAccess()) return;
+      const runtimeFailure = reportCommandFailure(queuedMessage, runtimeResult, "settings-sync");
+      if (runtimeFailure?.action === "retry") return yield* retryDelivery;
+      if (runtimeFailure?.action === "restore") {
+        yield* restoreQueuedMessage(queuedMessage, runtimeFailure.message);
+        releaseComposerDraftRuntimeMode(
+          scopedThreadKey(queuedMessage.environmentId, queuedMessage.threadId),
+          settings.runtimeMode,
+        );
+        return;
       }
     }
 
@@ -936,9 +944,15 @@ export function createThreadOutboxDelivery(): {
           createdAt: queuedMessage.createdAt,
         },
       });
-      if (AsyncResult.isFailure(interactionResult)) {
-        reportCommandFailure(queuedMessage, interactionResult, "settings-sync");
-        return yield* retryDelivery;
+      if (AsyncResult.isFailure(interactionResult) && !hasAccess()) return;
+      const interactionFailure = reportCommandFailure(
+        queuedMessage,
+        interactionResult,
+        "settings-sync",
+      );
+      if (interactionFailure?.action === "retry") return yield* retryDelivery;
+      if (interactionFailure?.action === "restore") {
+        return yield* restoreQueuedMessage(queuedMessage, interactionFailure.message);
       }
     }
 

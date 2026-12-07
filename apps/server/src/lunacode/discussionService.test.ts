@@ -1,14 +1,51 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NodeServices } from "@effect/platform-node";
 import { it } from "@effect/vitest";
-import type { LunaDiscussion } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  MessageId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderThreadId,
+  ProviderTurnId,
+  TurnItemId,
+  type LunaDiscussion,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { expect } from "vite-plus/test";
 
+import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as TextGeneration from "../textGeneration/TextGeneration.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { makeLunaAgentStore } from "./agentPresetStore.ts";
 import {
   makeLunaDiscussionService,
@@ -387,6 +424,433 @@ it.effect(
         })).discussion;
         expect(afterRemove.hostMemberId).toBe("m1");
         expect(afterRemove.members.map((m) => m.id)).toEqual(["m1", "m3"]);
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("pauses immediately on the current round when all targeted members fail", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-all-fail-" });
+      let callCount = 0;
+
+      const runner: LunaDiscussionTurnRunner = {
+        runMemberTurn: (input) =>
+          Effect.gen(function* () {
+            callCount += 1;
+            return yield* Effect.fail({
+              _tag: "LunaDiscussionError" as const,
+              message: `${input.member.label} 模拟失败`,
+            } as never);
+          }),
+        interruptMemberThread: () => Effect.void,
+      };
+
+      const service = yield* Effect.gen(function* () {
+        const agentStore = yield* makeLunaAgentStore;
+        return yield* makeLunaDiscussionService({ agentStore, runner });
+      }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-all-fail-" })));
+
+      const created = (yield* service.create({
+        topic: "讨论知识库的实现当前是否合理",
+        format: "roundtable",
+        maxRounds: 2,
+        members: [
+          { id: "claude", label: "Claude" },
+          { id: "glm", label: "GLM Agent" },
+        ],
+      })).discussion;
+
+      const paused = yield* waitForDiscussion(service, created.id, (d) => d.status === "paused");
+
+      expect(paused.round).toBe(1);
+      expect(paused.turns).toEqual([]);
+      expect(callCount).toBe(2);
+      expect(paused.members.every((m) => m.status === "error")).toBe(true);
+      expect(paused.members.find((m) => m.id === "claude")?.error).toContain("Claude 模拟失败");
+      expect(paused.members.find((m) => m.id === "glm")?.error).toContain("GLM Agent 模拟失败");
+    }),
+  ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.live(
+  "launches new member threads through ThreadLaunchService without reuseExistingThread errors and runs multi-round turns",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-default-runner-" });
+        const projectId = ProjectId.make("project:disc-real-launch");
+        const nowIso = "2026-12-07T00:00:00.000Z";
+        const claudeInstanceId = ProviderInstanceId.make("claudeAgent");
+        const glmInstanceId = ProviderInstanceId.make("glm-acp-agent");
+
+        const makeTestProvider = (
+          instanceId: ProviderInstanceId,
+          driver: ProviderDriverKind,
+          displayName: string,
+          modelSlug: string,
+        ): ServerProvider => ({
+          instanceId,
+          driver,
+          displayName,
+          enabled: true,
+          installed: true,
+          status: "ready",
+          auth: { status: "authenticated" },
+          models: [
+            {
+              slug: modelSlug,
+              name: modelSlug,
+              isCustom: false,
+              isDefault: true,
+              capabilities: null,
+            },
+          ],
+          slashCommands: [],
+          skills: [],
+          version: "1.0.0",
+          checkedAt: nowIso,
+        });
+
+        const providers: ReadonlyArray<ServerProvider> = [
+          makeTestProvider(
+            claudeInstanceId,
+            ProviderDriverKind.make("claudeAgent"),
+            "Claude",
+            "claude-sonnet-5-5",
+          ),
+          makeTestProvider(
+            glmInstanceId,
+            ProviderDriverKind.make("acpRegistry"),
+            "GLM Agent",
+            "glm-5",
+          ),
+        ];
+
+        const makeStubAdapter = (
+          instanceId: ProviderInstanceId,
+          driver: ProviderDriverKind,
+          replyPrefix: string,
+        ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+          instanceId,
+          driver,
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+          planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+          openSession: (sessionInput) =>
+            Effect.gen(function* () {
+              const now = yield* DateTime.now;
+              const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+              const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+                instanceId,
+                driver,
+                providerSessionId: sessionInput.providerSessionId,
+                providerSession: {
+                  id: sessionInput.providerSessionId,
+                  driver,
+                  providerInstanceId: instanceId,
+                  status: "ready" as const,
+                  cwd: sessionInput.runtimePolicy.cwd ?? dir,
+                  model: sessionInput.modelSelection.model,
+                  capabilities: ClaudeProviderCapabilitiesV2,
+                  createdAt: now,
+                  updatedAt: now,
+                  lastError: null,
+                },
+                events: Stream.fromQueue(events),
+                ensureThread: ({ threadId }) =>
+                  Effect.succeed({
+                    id: ProviderThreadId.make(`provider-thread:${instanceId}:${threadId}`),
+                    driver,
+                    providerInstanceId: instanceId,
+                    providerSessionId: sessionInput.providerSessionId,
+                    appThreadId: threadId,
+                    ownerNodeId: null,
+                    nativeThreadRef: { driver, nativeId: `native:${threadId}`, strength: "strong" },
+                    nativeConversationHeadRef: null,
+                    status: "idle" as const,
+                    firstRunOrdinal: null,
+                    lastRunOrdinal: null,
+                    handoffIds: [],
+                    forkedFrom: null,
+                    createdAt: now,
+                    updatedAt: now,
+                  }),
+                resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
+                startTurn: (turnInput) =>
+                  Effect.gen(function* () {
+                    const turnNow = yield* DateTime.now;
+                    const providerTurnId = ProviderTurnId.make(
+                      `provider-turn:${turnInput.attemptId}`,
+                    );
+                    const messageId = MessageId.make(`msg:${turnInput.attemptId}`);
+                    const text = `${replyPrefix} 已回应（第 ${turnInput.providerTurnOrdinal} 轮）`;
+
+                    yield* Queue.offer(events, {
+                      type: "provider_turn.updated",
+                      driver,
+                      threadId: turnInput.threadId,
+                      providerTurn: {
+                        id: providerTurnId,
+                        providerThreadId: turnInput.providerThread.id,
+                        nodeId: turnInput.rootNodeId,
+                        runAttemptId: turnInput.attemptId,
+                        nativeTurnRef: {
+                          driver,
+                          nativeId: `native:${turnInput.attemptId}`,
+                          strength: "strong",
+                        },
+                        ordinal: turnInput.providerTurnOrdinal,
+                        status: "running",
+                        startedAt: turnNow,
+                        completedAt: null,
+                      },
+                    });
+                    yield* Queue.offer(events, {
+                      type: "turn_item.updated",
+                      driver,
+                      turnItem: {
+                        id: TurnItemId.make(`item:${turnInput.attemptId}`),
+                        threadId: turnInput.threadId,
+                        runId: turnInput.runId,
+                        nodeId: turnInput.rootNodeId,
+                        providerThreadId: turnInput.providerThread.id,
+                        providerTurnId,
+                        nativeItemRef: null,
+                        parentItemId: null,
+                        ordinal: 1,
+                        status: "completed",
+                        title: null,
+                        startedAt: turnNow,
+                        completedAt: turnNow,
+                        updatedAt: turnNow,
+                        type: "assistant_message",
+                        messageId,
+                        text,
+                        streaming: false,
+                      },
+                    });
+                    yield* Queue.offer(events, {
+                      type: "message.updated",
+                      driver,
+                      message: {
+                        id: messageId,
+                        threadId: turnInput.threadId,
+                        runId: turnInput.runId,
+                        nodeId: turnInput.rootNodeId,
+                        role: "assistant",
+                        text,
+                        attachments: [],
+                        streaming: false,
+                        createdBy: "agent",
+                        creationSource: "provider",
+                        createdAt: turnNow,
+                        updatedAt: turnNow,
+                      },
+                    });
+                    yield* Queue.offer(events, {
+                      type: "provider_turn.updated",
+                      driver,
+                      threadId: turnInput.threadId,
+                      providerTurn: {
+                        id: providerTurnId,
+                        providerThreadId: turnInput.providerThread.id,
+                        nodeId: turnInput.rootNodeId,
+                        runAttemptId: turnInput.attemptId,
+                        nativeTurnRef: {
+                          driver,
+                          nativeId: `native:${turnInput.attemptId}`,
+                          strength: "strong",
+                        },
+                        ordinal: turnInput.providerTurnOrdinal,
+                        status: "completed",
+                        startedAt: turnNow,
+                        completedAt: turnNow,
+                      },
+                    });
+                    yield* Queue.offer(events, {
+                      type: "turn.terminal",
+                      driver,
+                      providerThreadId: turnInput.providerThread.id,
+                      providerTurnId,
+                      runOrdinal: turnInput.runOrdinal,
+                      status: "completed",
+                      failure: null,
+                      threadDisposition: "reusable",
+                    });
+                  }),
+                steerTurn: () => Effect.die("unused"),
+                interruptTurn: () => Effect.void,
+                respondToRuntimeRequest: () => Effect.void,
+                readThreadSnapshot: () => Effect.die("unused"),
+                rollbackThread: () => Effect.die("unused"),
+                forkThread: () => Effect.die("unused"),
+              };
+              return runtime;
+            }),
+        });
+
+        const layerDatabase = SqlitePersistence.layerMemory;
+        const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+          makeStubAdapter(claudeInstanceId, ProviderDriverKind.make("claudeAgent"), "Claude"),
+          makeStubAdapter(glmInstanceId, ProviderDriverKind.make("acpRegistry"), "GLM Agent"),
+        ]);
+        const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
+          { name: "disc-real-launch" },
+          layerRegistry,
+          { databaseLayer: layerDatabase, runEffectWorker: true },
+        );
+        const layerServerSettings = ServerSettings.layerTest({
+          ...DEFAULT_SERVER_SETTINGS,
+          defaultModelSelection: {
+            instanceId: claudeInstanceId,
+            model: "claude-sonnet-5-5",
+          },
+          providerInstances: {
+            ...DEFAULT_SERVER_SETTINGS.providerInstances,
+            [glmInstanceId]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              displayName: "GLM Agent",
+              enabled: true,
+              config: { agentId: "glm-acp-agent", distribution: "auto" },
+            },
+          },
+        });
+        const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase));
+        const layerThreadManagement = ThreadManagement.layer.pipe(
+          Layer.provide(layerOrchestrator),
+          Layer.provide(layerServerSettings),
+          Layer.provide(layerReceipts),
+        );
+        const projectRecord = {
+          id: projectId,
+          title: "Real Launch Project",
+          workspaceRoot: dir,
+          repositoryIdentity: null,
+          faviconPath: null,
+          defaultModelSelection: {
+            instanceId: claudeInstanceId,
+            model: "claude-sonnet-5-5",
+          },
+          defaultThreadEnvMode: null,
+          scripts: [],
+          trackedFolders: [],
+          pinnedAt: null,
+          archivedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          deletedAt: null,
+        } as const;
+        const layerProjectService = Layer.succeed(ProjectService.ProjectService, {
+          create: () => Effect.die("unused"),
+          bootstrap: () => Effect.die("unused"),
+          update: () => Effect.die("unused"),
+          delete: () => Effect.die("unused"),
+          listPage: () => Effect.die("unused"),
+          getById: (id) =>
+            Effect.succeed(id === projectId ? Option.some(projectRecord) : Option.none()),
+          getByWorkspaceRoot: () => Effect.succeedSome(projectRecord),
+          workspaceScanDirectory: () => Effect.die("unused"),
+          snapshot: Effect.die("unused"),
+          getShell: () => Effect.die("unused"),
+          listShells: () => Effect.die("unused"),
+          topologyRevision: Effect.succeed(0),
+        });
+        const layerExternal = Layer.mergeAll(
+          WorktreeSetupTracker.layer,
+          Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({ get: () => Effect.succeed(null) }),
+          Layer.mock(TerminalManager.TerminalManager)({ close: () => Effect.void }),
+          Layer.mock(CheckpointStore.CheckpointStore)({
+            isGitRepository: () => Effect.succeed(false),
+          }),
+          layerProjectService,
+          Layer.mock(GitWorkflow.GitWorkflowService)({
+            repositoryRoot: () => Effect.succeed(null),
+            currentBranch: () => Effect.succeed(null),
+          }),
+          Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
+            runForThread: () => Effect.succeed({ status: "no-script" as const }),
+          }),
+          Layer.mock(TextGeneration.TextGeneration)({
+            generateThreadTitle: () => Effect.succeed({ title: "title" }),
+            generateBranchName: () => Effect.succeed({ branch: "branch" }),
+          }),
+          layerServerSettings,
+          ProviderRegistryMock.layer(providers),
+          Layer.mock(TaskFolders.TaskFolders)({ plan: () => Effect.succeed(null) }),
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: dir,
+            isScratchProject: () => Effect.succeed(false),
+            folderForThread: () => Effect.succeedNone,
+          }),
+        );
+        const layerLaunch = ThreadLaunch.layer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              layerExternal,
+              layerThreadManagement,
+              layerReceipts,
+              layerOrchestrator,
+              ProjectionStore.layer.pipe(
+                Layer.provide(NodeCrypto.layer),
+                Layer.provide(layerDatabase),
+              ),
+              NodeServices.layer,
+              IdAllocator.layer,
+            ),
+          ),
+        );
+        const testLayer = Layer.mergeAll(
+          ServerConfig.layerTest(dir, { prefix: "luna-disc-default-runner-" }),
+          layerLaunch,
+          layerThreadManagement,
+          layerProjectService,
+          ProviderRegistryMock.layer(providers),
+          layerServerSettings,
+          Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+            namedProjectsRoot: dir,
+            isScratchProject: () => Effect.succeed(false),
+            folderForThread: () => Effect.succeedNone,
+          }),
+        );
+
+        yield* Effect.gen(function* () {
+          const service = yield* makeLunaDiscussionService();
+
+          const created = (yield* service.create({
+            topic: "讨论知识库的实现当前是否合理",
+            format: "roundtable",
+            maxRounds: 2,
+            projectId,
+            members: [
+              {
+                id: "claude",
+                label: "Claude",
+                providerInstanceId: claudeInstanceId,
+                model: "claude-sonnet-5-5",
+              },
+              {
+                id: "glm",
+                label: "GLM Agent",
+                providerInstanceId: glmInstanceId,
+                model: "glm-5",
+              },
+            ],
+          })).discussion;
+
+          const concluded = yield* waitForDiscussion(
+            service,
+            created.id,
+            (d) => d.status === "concluded" || d.status === "paused",
+          );
+
+          expect(concluded.status, JSON.stringify(concluded.members)).toBe("concluded");
+          expect(concluded.turns).toHaveLength(5);
+          expect(concluded.turns.some((t) => t.content.includes("Claude 已回应"))).toBe(true);
+          expect(concluded.turns.some((t) => t.content.includes("GLM Agent 已回应"))).toBe(true);
+          expect(concluded.conclusion).toContain("Claude 已回应");
+        }).pipe(Effect.provide(testLayer));
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );

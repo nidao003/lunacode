@@ -34,6 +34,12 @@ import { LunaDonutChart } from "./LunaDonutChart";
 import { LunaProviderBentoCard } from "./LunaProviderBentoCard";
 import { LunaSparkline } from "./LunaSparkline";
 import { LunaTokenActivityHeatmap } from "./LunaTokenActivityHeatmap";
+import { LunaUsageProjectBreakdown } from "./LunaUsageProjectBreakdown";
+import {
+  LunaUsageScopeControls,
+  useLunaUsageScopeOptions,
+  useLunaUsageScopeState,
+} from "./LunaUsageScopeControls";
 import {
   buildProviderDonutSegments,
   buildTokenMixDonutSegments,
@@ -72,6 +78,7 @@ export function LunaUsageAnalyticsPanel({
   );
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [maskEmails, setMaskEmails] = useState(false);
+  const scopeState = useLunaUsageScopeState();
 
   // Anchor wall-clock time at mount so minute ticks do not re-render charts and heatmaps.
   const [anchorMs] = useState(() => Date.now());
@@ -79,14 +86,26 @@ export function LunaUsageAnalyticsPanel({
 
   const windowInput = makeWindow(windowDays, anchorDate, windowDays === 1 ? "hour" : "day");
   const heatmapWindow = makeWindow(HEATMAP_WINDOW_DAYS, anchorDate, "day");
-  const { merged, shown, isPartial, refresh } = useUsage(windowInput, null, hiddenProviders);
-  const annualUsage = useUsage(heatmapWindow, null, NO_HIDDEN_PROVIDERS);
+  const { merged, selectedEnvironments, shown, isPartial, refresh } = useUsage(
+    windowInput,
+    null,
+    hiddenProviders,
+    scopeState.scopeFilter,
+  );
+  const annualUsage = useUsage(heatmapWindow, null, NO_HIDDEN_PROVIDERS, scopeState.scopeFilter);
   const annualMerged = annualUsage.shown?.merged ?? annualUsage.merged;
   const annualUntilDay = annualUsage.shown?.window.untilDay ?? heatmapWindow.untilDay;
 
   const effectiveMerged = shown?.merged ?? merged;
   const shownWindow = shown?.window ?? windowInput;
   const resolution = shownWindow.resolution === "hour" ? "hour" : "day";
+
+  const { accountOptions, projectOptions } = useLunaUsageScopeOptions({
+    environments: selectedEnvironments,
+    merged: effectiveMerged,
+    hiddenProviders,
+    maskEmails,
+  });
 
   const threads = useVisibleThreadShells();
   const presentationsWithProviders = useAtomValue(
@@ -203,6 +222,17 @@ export function LunaUsageAnalyticsPanel({
       ) : null}
 
       {/* Bento source switcher: 总览 | Codex | Claude Code | Antigravity | ... */}
+      <LunaUsageScopeControls
+        accountOptions={accountOptions}
+        projectOptions={projectOptions}
+        selectedAccountKeys={scopeState.selectedAccountKeys}
+        selectedProjectKeys={scopeState.selectedProjectKeys}
+        metric="tokens"
+        onChangeAccounts={scopeState.setSelectedAccountKeys}
+        onChangeProjects={scopeState.setSelectedProjects}
+        onReset={scopeState.resetScopeFilters}
+      />
+
       {bentoProviders.length > 0 ? (
         <div
           className="flex flex-wrap items-center gap-1.5"
@@ -413,6 +443,13 @@ export function LunaUsageAnalyticsPanel({
                 ? `${PROVIDER_PRESENTATION[isolatedProvider].label} Token 活动`
                 : "Token 活动"
             }
+          />
+
+          <LunaUsageProjectBreakdown
+            projects={projectOptions}
+            selectedProjectKeys={scopeState.selectedProjectKeys}
+            metric="tokens"
+            onToggleProject={scopeState.toggleProjectSelection}
           />
 
           <section className="rounded-xl border border-border/70 bg-card/60 p-4">

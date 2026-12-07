@@ -10000,8 +10000,9 @@
   ],
   "d11234c744676a1e": ["显示 ", ["label"]],
   "7a1900b7ac10f58e": ["打开 ", ["label"]],
-  "3fd4e46535dc2a6a": "Could not apply permission mode",
-  "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
+  "3fd4e46535dc2a6a": "无法应用权限模式",
+  "0680c5d53bd6e0c9": "请等待当前轮次完成，或点击停止后再重试。",
+  "ada84d29ca499a2b": ["此权限模式未能保存。", ["_gt_1"]],
   "7c2deafa0f649acf": [
     "恢复此消息前，请先从草稿中移除附件。每条消息最多可包含 ",
     ["max"],

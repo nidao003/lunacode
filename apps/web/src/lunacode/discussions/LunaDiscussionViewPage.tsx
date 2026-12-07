@@ -291,6 +291,7 @@ export function LunaDiscussionViewPage() {
   };
 
   const hostMemberId = resolveHostMember(discussion)?.id;
+  const erroredMembers = discussion.members.filter((member) => member.status === "error");
 
   const roundsMap = new Map<number, Array<LunaDiscussionTurn>>();
   for (const turn of discussion.turns) {
@@ -575,10 +576,35 @@ export function LunaDiscussionViewPage() {
           data-luna-disc-transcript={viewMode}
           className="scrollbar-gutter-both min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4"
         >
-          {discussion.turns.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
-              成员正在准备首轮发言...
+          {erroredMembers.length > 0 ? (
+            <div
+              data-luna-disc-errors="true"
+              className="mx-auto max-w-4xl space-y-1.5 rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-xs"
+            >
+              <p className="font-medium text-destructive">
+                {discussion.turns.length === 0
+                  ? "成员启动或首轮执行出错，已暂停："
+                  : "部分成员本轮执行出错："}
+              </p>
+              <ul className="space-y-1 text-foreground/90">
+                {erroredMembers.map((member) => (
+                  <li key={member.id} className="break-words">
+                    <span className="font-medium">{member.label}：</span>
+                    <span className="text-muted-foreground">{member.error ?? "运行出错"}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
+          ) : null}
+
+          {discussion.turns.length === 0 ? (
+            erroredMembers.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-8 text-center text-xs text-muted-foreground">
+                {discussion.status === "paused"
+                  ? "讨论已暂停，尚无成员发言。可点击右上角「继续」恢复讨论。"
+                  : "成员正在准备首轮发言..."}
+              </div>
+            ) : null
           ) : viewMode === "sequential" ? (
             <div className="mx-auto max-w-4xl space-y-3">
               {discussion.turns.map((turn) => (

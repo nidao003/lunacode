@@ -1,10 +1,10 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { EnvironmentId, UsageProviderKind } from "@t3tools/contracts";
 import { formatPercent, formatTokens, makeWindow } from "@t3tools/shared/usageFormat";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { useState } from "react";
 
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../../components/usage/usageProviders";
-import { useUsage } from "../../state/usage";
+import { useUsage, type UsageScopeFilter } from "../../state/usage";
 import { LunaDonutChart } from "./LunaDonutChart";
 import { LunaTokenActivityHeatmap } from "./LunaTokenActivityHeatmap";
 import {
@@ -19,17 +19,26 @@ const HEATMAP_WINDOW_DAYS = 371;
 export function LunaUsageOverviewHighlights({
   merged,
   metric,
+  selectedEnvironmentIds,
   hiddenProviders,
+  scopeFilter,
   onChangeHiddenProviders,
 }: {
   readonly merged: MergedUsage;
   readonly metric: "tokens" | "cost";
+  readonly selectedEnvironmentIds?: ReadonlySet<EnvironmentId> | null | undefined;
   readonly hiddenProviders: ReadonlySet<UsageProviderKind>;
+  readonly scopeFilter?: UsageScopeFilter | undefined;
   readonly onChangeHiddenProviders: (next: ReadonlyArray<UsageProviderKind>) => void;
 }) {
   const [anchorMs] = useState(() => Date.now());
   const heatmapWindow = makeWindow(HEATMAP_WINDOW_DAYS, new Date(anchorMs), "day");
-  const annualUsage = useUsage(heatmapWindow, null, hiddenProviders);
+  const annualUsage = useUsage(
+    heatmapWindow,
+    selectedEnvironmentIds ?? null,
+    hiddenProviders,
+    scopeFilter,
+  );
   const annualMerged = annualUsage.shown?.merged ?? annualUsage.merged;
   const annualUntilDay = annualUsage.shown?.window.untilDay ?? heatmapWindow.untilDay;
 

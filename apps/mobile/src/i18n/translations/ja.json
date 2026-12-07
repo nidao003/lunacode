@@ -10371,6 +10371,7 @@
   "d11234c744676a1e": [["label"], " を表示"],
   "7a1900b7ac10f58e": [["label"], " を開く"],
   "3fd4e46535dc2a6a": "Could not apply permission mode",
+  "0680c5d53bd6e0c9": "Wait for the current turn to finish, or press Stop, then try again.",
   "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
   "7c2deafa0f649acf": [
     "このメッセージを復元する前に、下書きから添付ファイルを削除してください。メッセージに含められる添付ファイルは最大 ",

@@ -30,7 +30,7 @@ function allocateRuntimeModeRequestId(): number {
   return nextRequestId;
 }
 
-/** Persists a started thread's permission mode change when safe, or leaves it queued for the next turn. */
+/** Persists a started thread's permission mode change immediately, or reverts and explains why it cannot change mid-turn. */
 export function useApplyThreadRuntimeMode() {
   const registry = useContext(RegistryContext);
   const setRuntimeMode = useOrchestrationCommand(threadEnvironment.setRuntimeMode, {
@@ -55,6 +55,14 @@ export function useApplyThreadRuntimeMode() {
         projection,
       })
     ) {
+      store.releaseRuntimeMode(target, mode);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg`Could not apply permission mode`),
+          description: m(msg`Wait for the current turn to finish, or press Stop, then try again.`),
+        }),
+      );
       return;
     }
     const hadInFlight = latestRequestByThreadKey.has(threadKey);

@@ -68,6 +68,7 @@ type SerializedRecord = readonly [
   unresolvedServiceTierTurnId?: string | null,
   cacheCreation1hTokens?: number,
   modelCalls?: number,
+  cwdIndex?: number | null,
 ];
 
 interface SerializedFile {
@@ -89,18 +90,28 @@ interface SerializedCache {
   readonly version: number;
   readonly models: readonly string[];
   readonly sessions: readonly string[];
+  readonly cwds?: readonly string[];
   readonly files: Readonly<Record<string, SerializedFile>>;
 }
 
 interface InternTables {
   readonly models: string[];
   readonly sessions: string[];
+  readonly cwds: string[];
   readonly modelIndex: Map<string, number>;
   readonly sessionIndex: Map<string, number>;
+  readonly cwdIndex: Map<string, number>;
 }
 
 function makeInternTables(): InternTables {
-  return { models: [], sessions: [], modelIndex: new Map(), sessionIndex: new Map() };
+  return {
+    models: [],
+    sessions: [],
+    cwds: [],
+    modelIndex: new Map(),
+    sessionIndex: new Map(),
+    cwdIndex: new Map(),
+  };
 }
 
 function intern(table: string[], index: Map<string, number>, value: string): number {
@@ -113,33 +124,39 @@ function intern(table: string[], index: Map<string, number>, value: string): num
 }
 
 function serializeFile(entry: CachedFile, tables: InternTables): SerializedFile {
-  const serializeRecord = (record: UsageRecord): SerializedRecord => [
-    record.timestampMs,
-    intern(tables.models, tables.modelIndex, record.model),
-    intern(tables.sessions, tables.sessionIndex, record.sessionId),
-    record.totals.uncachedInputTokens,
-    record.totals.cachedInputTokens,
-    record.totals.cacheCreationTokens,
-    record.totals.outputTokens,
-    record.totals.reasoningTokens,
-    record.dedupeKey,
-    record.reportedCostUsd,
-    SPEEDS.indexOf(record.speed),
-    record.rateModel === undefined
-      ? null
-      : intern(tables.models, tables.modelIndex, record.rateModel),
-    ...(record.modelCalls !== undefined && record.modelCalls > 1
-      ? ([
-          record.unresolvedServiceTierTurnId ?? null,
-          record.cacheCreation1hTokens ?? 0,
-          record.modelCalls,
-        ] as const)
-      : record.cacheCreation1hTokens !== undefined
-        ? ([record.unresolvedServiceTierTurnId ?? null, record.cacheCreation1hTokens] as const)
-        : record.unresolvedServiceTierTurnId !== undefined
-          ? ([record.unresolvedServiceTierTurnId] as const)
-          : ([] as const)),
-  ];
+  const serializeRecord = (record: UsageRecord): SerializedRecord => {
+    const cwdIdx =
+      record.cwd === undefined ? null : intern(tables.cwds, tables.cwdIndex, record.cwd);
+    const hasTrailing =
+      cwdIdx !== null ||
+      (record.modelCalls !== undefined && record.modelCalls > 1) ||
+      record.cacheCreation1hTokens !== undefined ||
+      record.unresolvedServiceTierTurnId !== undefined;
+    return [
+      record.timestampMs,
+      intern(tables.models, tables.modelIndex, record.model),
+      intern(tables.sessions, tables.sessionIndex, record.sessionId),
+      record.totals.uncachedInputTokens,
+      record.totals.cachedInputTokens,
+      record.totals.cacheCreationTokens,
+      record.totals.outputTokens,
+      record.totals.reasoningTokens,
+      record.dedupeKey,
+      record.reportedCostUsd,
+      SPEEDS.indexOf(record.speed),
+      record.rateModel === undefined
+        ? null
+        : intern(tables.models, tables.modelIndex, record.rateModel),
+      ...(hasTrailing
+        ? ([
+            record.unresolvedServiceTierTurnId ?? null,
+            record.cacheCreation1hTokens ?? 0,
+            record.modelCalls !== undefined && record.modelCalls > 1 ? record.modelCalls : 1,
+            ...(cwdIdx !== null ? ([cwdIdx] as const) : ([] as const)),
+          ] as const)
+        : ([] as const)),
+    ];
+  };
   return {
     s: entry.size,
     m: entry.mtimeMs,
@@ -173,6 +190,7 @@ export function makeScanCacheWriter(): (
       version: USAGE_SCAN_CACHE_VERSION,
       models: tables.models,
       sessions: tables.sessions,
+      cwds: tables.cwds,
     });
     yield `},${tail.slice(1)}`;
   }
@@ -208,6 +226,9 @@ export function decodeScanCache(
   if (!root.sessions.every((value) => typeof value === "string")) return cache;
   const models = root.models as readonly string[];
   const sessions = root.sessions as readonly string[];
+  const hasCwdsTable = Array.isArray(root.cwds) && root.cwds.every((v) => typeof v === "string");
+  const cwds: readonly string[] = hasCwdsTable ? (root.cwds as readonly string[]) : [];
+  const missingV18Cwds = version === 18 && root.cwds === undefined;
 
   // Reject entire corrupt entries; partial survivors would appear warm and hide usage until the file changes.
   const decodeRecords = (
@@ -236,10 +257,17 @@ export function decodeScanCache(
       const unresolvedServiceTierTurnId = row[12];
       const cacheCreation1h = row.length > 13 && row[13] !== undefined ? row[13] : 0;
       const modelCalls = row.length > 14 && row[14] !== undefined ? row[14] : 1;
+      const cwdIndex = row.length > 15 ? row[15] : undefined;
 
       const speed = typeof speedIndex === "number" ? SPEEDS[speedIndex] : undefined;
       const model = typeof modelIndex === "number" ? models[modelIndex] : undefined;
       const rateModel = typeof rateModelIndex === "number" ? models[rateModelIndex] : undefined;
+      const cwd =
+        cwdIndex === undefined || cwdIndex === null
+          ? undefined
+          : typeof cwdIndex === "number"
+            ? cwds[cwdIndex]
+            : undefined;
       if (
         typeof timestampMs !== "number" ||
         !Number.isFinite(timestampMs) ||
@@ -251,6 +279,7 @@ export function decodeScanCache(
         !Number.isFinite(modelCalls) ||
         modelCalls < 0 ||
         (rateModelIndex != null && rateModel === undefined) ||
+        (cwdIndex != null && cwd === undefined) ||
         typeof uncached !== "number" ||
         !Number.isFinite(uncached) ||
         typeof cached !== "number" ||
@@ -289,6 +318,7 @@ export function decodeScanCache(
         speed: UsageSpeed;
         modelCalls?: number;
         unresolvedServiceTierTurnId?: string;
+        cwd?: string;
         dedupeKey: string | null;
       } = {
         provider,
@@ -320,6 +350,7 @@ export function decodeScanCache(
       if (supportsUnresolvedTier && unresolvedServiceTierTurnId != null) {
         record.unresolvedServiceTierTurnId = unresolvedServiceTierTurnId;
       }
+      if (cwd !== undefined) record.cwd = cwd;
       records.push(record);
     }
     return records;
@@ -385,8 +416,10 @@ export function decodeScanCache(
     const tailRecords = decodeRecords(entry.t, provider);
     if (records === null || tailRecords === null) continue;
 
+    const needsCwdBackfill =
+      missingV18Cwds && (entry.p === "claude" || entry.p === "codex" || entry.p === "pi");
     cache.set(path, {
-      size: legacy || undated ? -1 : entry.s,
+      size: legacy || undated || needsCwdBackfill ? -1 : entry.s,
       mtimeMs: entry.m,
       provider,
       records,

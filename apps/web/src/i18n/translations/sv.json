@@ -11321,6 +11321,7 @@
   "463fcb12d9b63828": "Kunde inte tillämpa modellvalet",
   "7e29ccd5cb6fa639": ["Det här modellvalet sparades inte. ", ["detail"]],
   "3fd4e46535dc2a6a": "Could not apply permission mode",
+  "0680c5d53bd6e0c9": "Wait for the current turn to finish, or press Stop, then try again.",
   "ada84d29ca499a2b": ["This permission mode was not saved. ", ["_gt_1"]],
   "47290c89be393cdb": [
     [

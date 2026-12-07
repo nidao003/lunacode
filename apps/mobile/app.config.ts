@@ -255,7 +255,7 @@ const config: ExpoConfig = {
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.0",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -276,7 +276,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    buildNumber: String(deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.0")),
+    buildNumber: String(deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1")),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: isIosPersonalTeamBuild
       ? repoEnv.T3CODE_IOS_TEAM_ID?.trim() || undefined
@@ -329,7 +329,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
-    versionCode: deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.0"),
+    versionCode: deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1"),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
