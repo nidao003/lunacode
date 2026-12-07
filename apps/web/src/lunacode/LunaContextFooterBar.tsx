@@ -1,8 +1,9 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
 import { useState, useSyncExternalStore } from "react";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { LunaContextInspectorDialog } from "./LunaContextInspectorDialog";
 import {
+  type LunaContextHealthAdvisory,
   type LunaContextTelemetry,
   formatCountdownClock,
   formatPercent2,
@@ -40,18 +41,24 @@ interface LunaContextFooterBarProps {
   readonly telemetry: LunaContextTelemetry;
   readonly canCompact: boolean;
   readonly providerDriver?: ProviderDriverKind | null | undefined;
+  readonly healthAdvisory?: LunaContextHealthAdvisory | null | undefined;
+  readonly threadState?: LunaAutoCompactionThreadState | null | undefined;
   readonly onCompactContext: (instructions?: string) => void;
   readonly onBuildHandoff?: (() => DeterministicHandoffResult) | undefined;
   readonly onOpenHandoffThread?: ((markdown: string) => void) | undefined;
+  readonly onResetFuse?: (() => void) | undefined;
 }
 
 export function LunaContextFooterBar({
   telemetry,
   canCompact,
   providerDriver,
+  healthAdvisory = null,
+  threadState = null,
   onCompactContext,
   onBuildHandoff,
   onOpenHandoffThread,
+  onResetFuse,
 }: LunaContextFooterBarProps) {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [preferences] = useLunaPreferences();
@@ -89,6 +96,15 @@ export function LunaContextFooterBar({
       return;
     }
     onCompactContext();
+  };
+
+  const canOneClickHandoff = Boolean(
+    healthAdvisory && healthAdvisory.level !== "none" && onBuildHandoff && onOpenHandoffThread,
+  );
+  const handleOneClickHandoff = () => {
+    if (!onBuildHandoff || !onOpenHandoffThread) return;
+    const handoff = onBuildHandoff();
+    onOpenHandoffThread(handoff.markdown);
   };
 
   return (
@@ -146,6 +162,23 @@ export function LunaContextFooterBar({
         <TooltipPopup>{compactTooltip}</TooltipPopup>
       </Tooltip>
 
+      {canOneClickHandoff ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                onClick={handleOneClickHandoff}
+                className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md border border-warning/45 bg-warning-surface px-2 text-2xs font-medium text-warning-foreground transition-colors hover:bg-warning/20"
+              />
+            }
+          >
+            一键新窗
+          </TooltipTrigger>
+          <TooltipPopup>{healthAdvisory?.title ?? "带着结构化摘要开新窗继续"}</TooltipPopup>
+        </Tooltip>
+      ) : null}
+
       <LunaContextInspectorDialog
         open={inspectorOpen}
         onOpenChange={setInspectorOpen}
@@ -154,9 +187,12 @@ export function LunaContextFooterBar({
         canCompact={canCompact}
         compactDisabledReason={canCompact ? null : compactTooltip}
         providerDriver={providerDriver}
+        healthAdvisory={healthAdvisory}
+        threadState={threadState}
         onCompactContext={onCompactContext}
         onBuildHandoff={onBuildHandoff}
         onOpenHandoffThread={onOpenHandoffThread}
+        onResetFuse={onResetFuse}
       />
     </div>
   );

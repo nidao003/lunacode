@@ -32,6 +32,7 @@ import {
   EnvironmentId,
   isProviderNativeSubagentThread,
   MessageId,
+  resolveLunaAutoCompactionForDriver,
   ThreadId,
   type ProjectScript,
 } from "@t3tools/contracts";
@@ -98,6 +99,7 @@ import { useThreadComposerState } from "../../state/use-thread-composer-state";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { threadEnvironment } from "../../state/threads";
+import { serverEnvironment } from "../../state/server";
 import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   threadErrorText,
@@ -134,7 +136,10 @@ import { useStartSideChat } from "./useStartSideChat";
 import { useThreadStatusAnnouncements } from "./useThreadStatusAnnouncements";
 import type { ThreadInspectorMode, ThreadInspectorTarget } from "./thread-inspector-navigation";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
-import { deriveLunaContextTelemetry } from "@t3tools/client-runtime/lunacode/context-telemetry";
+import {
+  deriveLunaContextTelemetry,
+  evaluateLunaContextHealth,
+} from "@t3tools/client-runtime/lunacode/context-telemetry";
 import { buildDeterministicHandoff } from "@t3tools/client-runtime/lunacode/handoff-builder";
 import {
   deriveLatestContextWindowSnapshot,
@@ -449,6 +454,21 @@ function ThreadRouteContent(
     label: "load earlier thread history",
     reportFailure: false,
   });
+  const lunaAutoCompactionQuery = useEnvironmentQuery(
+    selectedThread && typeof serverEnvironment.lunaAutoCompaction === "function"
+      ? serverEnvironment.lunaAutoCompaction({
+          environmentId: selectedThread.environmentId,
+          input: { threadId: selectedThread.id },
+        })
+      : null,
+  );
+  const resetLunaAutoCompactionFuse = useAtomCommand(
+    serverEnvironment.resetLunaAutoCompactionFuse,
+    {
+      label: "reset luna auto compaction fuse",
+      reportFailure: false,
+    },
+  );
   const historyControls = (() => {
     const history = selectedThreadDetailState.history;
     if (!selectedThread) {
@@ -1079,10 +1099,33 @@ function ThreadRouteContent(
           activeProviderThreadId: activeProviderThread?.id,
         });
 
+        const supportsCompact =
+          matchedProvider?.slashCommands.some((command) => command.name === "compact") ??
+          (providerDriver === "codex" || providerDriver === "claudeAgent");
+        const threadState = lunaAutoCompactionQuery.data?.threadState ?? null;
+        const resolvedAutoCompaction = lunaAutoCompactionQuery.data?.config
+          ? resolveLunaAutoCompactionForDriver(lunaAutoCompactionQuery.data.config, providerDriver)
+          : null;
+        const healthAdvisory = evaluateLunaContextHealth({
+          telemetry,
+          degradationWarningCompactions: resolvedAutoCompaction?.degradationWarningCompactions ?? 2,
+          threadState,
+          hasConversation: selectedThreadDetail.messages.length > 0,
+        });
+
         return {
           telemetry,
           providerDriver,
+          supportsCompact,
           isCompacting: composer.isCompacting,
+          healthAdvisory,
+          threadState,
+          onResetFuse: () => {
+            void resetLunaAutoCompactionFuse({
+              environmentId: selectedThread.environmentId,
+              input: { threadId: selectedThread.id },
+            });
+          },
           onCompactContext: (instructions?: string) => {
             void composer.onSendCommand(
               providerDriver === "claudeAgent" && instructions?.trim()
@@ -1098,6 +1141,7 @@ function ThreadRouteContent(
               messages: selectedThreadDetail.messages,
               visibleTurnItems: selectedThreadDetail.visibleTurnItems,
               plans: selectedThreadDetail.plans,
+              compactionCount: telemetry.compactionEventsCount,
             }),
           onOpenHandoffThread: (markdown: string) => {
             const draftKey = createNewTaskDraft({

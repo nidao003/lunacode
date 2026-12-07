@@ -71,6 +71,7 @@ export * from "./milestones.ts";
 export * from "./workflow.ts";
 export * from "./workflowFlow.ts";
 export * from "./lunaAgents.ts";
+export * from "./lunaAutoCompaction.ts";
 export * from "./lunaDiscussions.ts";
 export * from "./lunaTasks.ts";
 export * from "./worktreeMcp.ts";

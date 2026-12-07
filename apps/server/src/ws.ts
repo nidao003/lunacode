@@ -260,6 +260,10 @@ import {
   type LunaDiscussionService,
 } from "./lunacode/discussionService.ts";
 import { makeLunaTaskService } from "./lunacode/taskStore.ts";
+import {
+  LunaAutoCompactionService,
+  makeStandaloneAutoCompactionRpcFallback,
+} from "./lunacode/autoCompactionService.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -1539,6 +1543,11 @@ export const layerWsRpc = (
       const lunaDiscussionService =
         lunaOptions?.discussionService ??
         (yield* makeLunaDiscussionService({ agentStore: lunaAgentStore }));
+      const lunaAutoCompactionService = yield* Effect.serviceOption(LunaAutoCompactionService).pipe(
+        Effect.flatMap((opt) =>
+          Option.isSome(opt) ? Effect.succeed(opt.value) : makeStandaloneAutoCompactionRpcFallback,
+        ),
+      );
       // The service's messages are built from its own attributes, so they are safe to send.
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
@@ -2531,6 +2540,12 @@ export const layerWsRpc = (
         [WS_METHODS.lunaDiscussionsRemoveMember]: (input) =>
           lunaDiscussionService.removeMember(input),
         [WS_METHODS.lunaDiscussionsDelete]: (input) => lunaDiscussionService.delete(input.id),
+        [WS_METHODS.lunaAutoCompactionGet]: (input) =>
+          lunaAutoCompactionService.getState(input.threadId),
+        [WS_METHODS.lunaAutoCompactionSave]: (input) =>
+          lunaAutoCompactionService.saveConfig(input.config),
+        [WS_METHODS.lunaAutoCompactionResetFuse]: (input) =>
+          lunaAutoCompactionService.resetFuse(input.threadId),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),

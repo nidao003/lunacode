@@ -23,7 +23,11 @@ import {
   deriveThreadPendingBackgroundTasks,
   presentThreadShellFromProjection,
 } from "./ChatView.logic";
-import { deriveLunaContextTelemetry } from "../lunacode/contextTelemetry";
+import {
+  deriveLunaContextTelemetry,
+  evaluateLunaContextHealth,
+} from "../lunacode/contextTelemetry";
+import { buildLunaHandoffBannerItem } from "../lunacode/LunaContextHandoffBanner";
 import { composerOwnsPendingApprovals } from "../lunacode/approvalPresentation";
 import { buildDeterministicHandoff } from "../lunacode/handoffBuilder";
 import { LunaDraftModeSwitch } from "../lunacode/discussions/LunaDraftModeSwitch";
@@ -96,6 +100,7 @@ import {
   type ThreadId,
   ProviderInteractionMode,
   resolveIdleCompaction,
+  resolveLunaAutoCompactionForDriver,
   RuntimeMode,
 } from "@t3tools/contracts";
 import {
@@ -282,7 +287,7 @@ import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
-import { useEnvironmentQueryRefresh } from "../state/query";
+import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "../state/query";
 import { revisionedQuery } from "../state/revisionedQuery";
 import { useEnvironmentScope } from "~/state/session";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../state/server";
@@ -1637,6 +1642,23 @@ export default function ChatView(props: ChatViewProps) {
         activeProviderThreadId: activeProviderThread?.id,
       })
     : null;
+  const lunaAutoCompactionQuery = useEnvironmentQuery(
+    isServerThread && activeThreadId && typeof serverEnvironment.lunaAutoCompaction === "function"
+      ? serverEnvironment.lunaAutoCompaction({
+          environmentId,
+          input: { threadId: activeThreadId },
+        })
+      : null,
+  );
+  const resetLunaAutoCompactionFuseCmd = useAtomCommand(
+    serverEnvironment.resetLunaAutoCompactionFuse,
+    {
+      label: "reset luna auto compaction fuse",
+      reportFailure: false,
+    },
+  );
+  const [dismissedLunaHandoffKey, setDismissedLunaHandoffKey] = useState<string | null>(null);
+  const lunaAutoCompactionThreadState = lunaAutoCompactionQuery.data?.threadState ?? null;
   const pendingBackgroundTasks = deriveThreadPendingBackgroundTasks(serverProjection);
   const activeWorkStartedAt =
     deriveActiveWorkStartedAt(activeActivityRun, activeRuntime, localDispatchStartedAt) ??
@@ -2693,6 +2715,23 @@ export default function ChatView(props: ChatViewProps) {
     hasMoreHistory: serverThreadHistory.hasMoreHistory,
     latestUserMessageAt: serverThread?.latestUserMessageAt ?? null,
   });
+  const activeThreadProviderDriver =
+    conversationProviderStatus?.driver ?? activeProviderStatus?.driver ?? null;
+  const resolvedLunaAutoCompaction = lunaAutoCompactionQuery.data?.config
+    ? resolveLunaAutoCompactionForDriver(
+        lunaAutoCompactionQuery.data.config,
+        activeThreadProviderDriver,
+      )
+    : null;
+  const lunaHealthAdvisory = lunaContextTelemetry
+    ? evaluateLunaContextHealth({
+        telemetry: lunaContextTelemetry,
+        degradationWarningCompactions:
+          resolvedLunaAutoCompaction?.degradationWarningCompactions ?? 2,
+        threadState: lunaAutoCompactionThreadState,
+        hasConversation: activeThreadHasCompactableConversation,
+      })
+    : null;
   const pendingHandoffSelection =
     (composerModelSelectionApplies ? composerSelectedModelSelection : null) ??
     activeThread?.modelSelection;
@@ -2895,6 +2934,35 @@ export default function ChatView(props: ChatViewProps) {
           ),
         ]
       : [];
+    const lunaHandoffBannerKey =
+      lunaHealthAdvisory && lunaHealthAdvisory.level !== "none" && activeThreadId
+        ? `${activeThreadId}:${lunaHealthAdvisory.reason ?? "suggest"}:${lunaHealthAdvisory.compactionCount}`
+        : null;
+    const lunaHandoffItem =
+      isServerThread &&
+      activeProject &&
+      lunaHandoffBannerKey !== null &&
+      dismissedLunaHandoffKey !== lunaHandoffBannerKey
+        ? buildLunaHandoffBannerItem({
+            advisory: lunaHealthAdvisory,
+            fuseTripped: lunaAutoCompactionThreadState?.fuseTrippedReason != null,
+            onOneClickHandoff: () => {
+              const handoff = onBuildLunaHandoff();
+              onOpenLunaHandoffThread(handoff.markdown);
+            },
+            onResetFuse:
+              activeThreadId && lunaAutoCompactionThreadState?.fuseTrippedReason != null
+                ? () => {
+                    void resetLunaAutoCompactionFuseCmd({
+                      environmentId,
+                      input: { threadId: activeThreadId },
+                    });
+                  }
+                : undefined,
+            onDismiss: () => setDismissedLunaHandoffKey(lunaHandoffBannerKey),
+          })
+        : null;
+    const lunaHandoffItems = lunaHandoffItem ? [lunaHandoffItem] : [];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -2905,6 +2973,7 @@ export default function ChatView(props: ChatViewProps) {
         ...projectCloneItems,
         ...freshSessionItems,
         ...heldSendItems,
+        ...lunaHandoffItems,
         ...systemComposerBannerItems,
       ];
     }
@@ -2917,6 +2986,7 @@ export default function ChatView(props: ChatViewProps) {
       ...projectCloneItems,
       ...freshSessionItems,
       ...heldSendItems,
+      ...lunaHandoffItems,
       ...systemComposerBannerItems,
       branchMismatchBannerItem(
         {
@@ -3299,8 +3369,17 @@ export default function ChatView(props: ChatViewProps) {
       messages: serverProjection?.messages ?? [],
       visibleTurnItems: serverVisibleTurnItems ?? [],
       plans: serverProjection?.plans ?? [],
+      compactionCount: lunaContextTelemetry?.compactionEventsCount,
     });
   const onBuildLunaHandoffStable = useStableCallback(onBuildLunaHandoff);
+  const onResetLunaAutoCompactionFuse = () => {
+    if (!activeThreadId) return;
+    void resetLunaAutoCompactionFuseCmd({
+      environmentId,
+      input: { threadId: activeThreadId },
+    });
+  };
+  const onResetLunaAutoCompactionFuseStable = useStableCallback(onResetLunaAutoCompactionFuse);
   const onOpenLunaHandoffThread = (handoffMarkdown: string) => {
     if (!activeProject) return;
     void handleNewThread(scopeProjectRef(environmentId, activeProject.id), {
@@ -4128,11 +4207,18 @@ export default function ChatView(props: ChatViewProps) {
                                 onCompactContext={onComposerCompactContextStable}
                                 lunaContextTelemetry={lunaContextTelemetry}
                                 lunaProviderDriver={selectedProvider}
+                                lunaHealthAdvisory={lunaHealthAdvisory}
+                                lunaAutoCompactionThreadState={lunaAutoCompactionThreadState}
                                 onBuildLunaHandoff={
                                   isServerThread ? onBuildLunaHandoffStable : undefined
                                 }
                                 onOpenLunaHandoffThread={
                                   activeProject ? onOpenLunaHandoffThreadStable : undefined
+                                }
+                                onResetLunaAutoCompactionFuse={
+                                  isServerThread && activeThreadId
+                                    ? onResetLunaAutoCompactionFuseStable
+                                    : undefined
                                 }
                                 onSendToNewThread={
                                   isServerThread && activeProject && canLaunchNewThread

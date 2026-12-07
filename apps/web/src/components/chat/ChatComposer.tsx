@@ -1,5 +1,8 @@
 import { copySnapshot } from "./copySnapshot";
-import { type LunaContextTelemetry } from "../../lunacode/contextTelemetry";
+import {
+  type LunaContextHealthAdvisory,
+  type LunaContextTelemetry,
+} from "../../lunacode/contextTelemetry";
 import { type DeterministicHandoffResult } from "../../lunacode/handoffBuilder";
 import { LunaContextFooterBar } from "../../lunacode/LunaContextFooterBar";
 import {
@@ -555,8 +558,14 @@ export interface ChatComposerProps {
   onFileOpen: (attachment: ChatFileAttachment) => void;
   lunaContextTelemetry?: LunaContextTelemetry | null | undefined;
   lunaProviderDriver?: ProviderDriverKind | null | undefined;
+  lunaHealthAdvisory?: LunaContextHealthAdvisory | null | undefined;
+  lunaAutoCompactionThreadState?:
+    | import("@t3tools/contracts").LunaAutoCompactionThreadState
+    | null
+    | undefined;
   onBuildLunaHandoff?: (() => DeterministicHandoffResult) | undefined;
   onOpenLunaHandoffThread?: ((markdown: string) => void) | undefined;
+  onResetLunaAutoCompactionFuse?: (() => void) | undefined;
   onSendToNewThread?: (() => void) | undefined;
 }
 
@@ -655,8 +664,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onRemoveEditingQueuedAttachment,
     lunaContextTelemetry = null,
     lunaProviderDriver = null,
+    lunaHealthAdvisory = null,
+    lunaAutoCompactionThreadState = null,
     onBuildLunaHandoff,
     onOpenLunaHandoffThread,
+    onResetLunaAutoCompactionFuse,
     onRestoreEditingQueuedAttachment,
   } = props;
   const {
@@ -4317,9 +4329,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       telemetry={lunaContextTelemetry}
                       canCompact={!compactDisabled}
                       providerDriver={lunaProviderDriver}
+                      healthAdvisory={lunaHealthAdvisory}
+                      threadState={lunaAutoCompactionThreadState}
                       onCompactContext={onCompactContext}
                       onBuildHandoff={onBuildLunaHandoff}
                       onOpenHandoffThread={onOpenLunaHandoffThread}
+                      onResetFuse={onResetLunaAutoCompactionFuse}
                     />
                   ) : null}
                   <ComposerFooterPrimaryActions

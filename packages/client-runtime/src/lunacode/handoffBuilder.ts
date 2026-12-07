@@ -14,6 +14,7 @@ export interface BuildDeterministicHandoffInput {
     ThreadStructureVisibleTurnItem | { readonly item: OrchestrationV2TurnItem }
   >;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact> | undefined;
+  readonly compactionCount?: number | undefined;
   readonly maxChars?: number | undefined;
 }
 
@@ -76,6 +77,19 @@ interface CommandSummary {
   readonly input: string;
   readonly failed: boolean;
   readonly exitCode: number | null;
+  readonly errorExcerpt: string | null;
+}
+
+function extractFailureExcerpt(output: unknown): string | null {
+  if (typeof output !== "string") return null;
+  const nonEmptyLines = output
+    .replaceAll(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  if (nonEmptyLines.length === 0) return null;
+  const tail = nonEmptyLines.slice(-3).join(" | ");
+  return compactExcerpt(tail, 140);
 }
 
 function collectNotableCommands(
@@ -93,6 +107,7 @@ function collectNotableCommands(
       input: compactExcerpt(cmd, 110),
       failed,
       exitCode,
+      errorExcerpt: failed ? extractFailureExcerpt(raw.output) : null,
     });
   }
 
@@ -155,6 +170,9 @@ export function buildDeterministicHandoff(
   if (input.model?.trim()) {
     lines.push(`- 模型：${input.model.trim()}`);
   }
+  if (typeof input.compactionCount === "number" && input.compactionCount > 0) {
+    lines.push(`- 接力来源：原会话已历次压缩 ${input.compactionCount} 次（由本地确定性提取交接）`);
+  }
 
   lines.push("");
   lines.push("## 原始目标与最新诉求");
@@ -190,6 +208,9 @@ export function buildDeterministicHandoff(
           : "失败"
         : "完成";
       lines.push(`  - [${status}] \`${cmd.input}\``);
+      if (cmd.errorExcerpt) {
+        lines.push(`    - 报错摘要：${cmd.errorExcerpt}`);
+      }
     }
   }
 

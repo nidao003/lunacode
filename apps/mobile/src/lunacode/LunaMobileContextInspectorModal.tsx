@@ -4,11 +4,12 @@ import {
   formatPercent2,
   formatTokenCompact,
   formatUsdRange,
+  type LunaContextHealthAdvisory,
   type LunaContextTelemetry,
 } from "@t3tools/client-runtime/lunacode/context-telemetry";
 import type { DeterministicHandoffResult } from "@t3tools/client-runtime/lunacode/handoff-builder";
 import { DEFAULT_COMPACT_TEMPLATE_TEXT } from "@t3tools/client-runtime/lunacode/preferences";
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import {
@@ -36,9 +37,12 @@ export function LunaMobileContextInspectorModal(props: {
   readonly canCompact: boolean;
   readonly compactDisabledReason?: string | null;
   readonly providerDriver?: ProviderDriverKind | null | undefined;
+  readonly healthAdvisory?: LunaContextHealthAdvisory | null | undefined;
+  readonly threadState?: LunaAutoCompactionThreadState | null | undefined;
   readonly onCompactContext: (instructions?: string) => void;
   readonly onBuildHandoff?: (() => DeterministicHandoffResult) | undefined;
   readonly onOpenHandoffThread?: ((markdown: string) => void) | undefined;
+  readonly onResetFuse?: (() => void) | undefined;
 }) {
   const insets = useSafeAreaInsets();
   const [preferences, updatePreferences] = useLunaMobilePreferences();
@@ -427,11 +431,53 @@ export function LunaMobileContextInspectorModal(props: {
 
             <Text className="text-xs text-foreground-muted">
               {props.telemetry.compactionSavings.count > 0
-                ? `已记录 ${props.telemetry.compactionSavings.count} 次压缩，最近释放 ${formatTokenCompact(props.telemetry.compactionSavings.lastSavedTokens)} tokens，累计释放 ${formatTokenCompact(props.telemetry.compactionSavings.totalSavedTokens)} tokens。`
-                : props.compactDisabledReason
-                  ? `当前记录中暂无已完成压缩（${props.compactDisabledReason}）。`
-                  : "当前记录中暂无已完成压缩。"}
+                ? `已记录 ${props.telemetry.compactionSavings.count} 次压缩（共 ${props.telemetry.compactionEventsCount} 次压缩事件），最近释放 ${formatTokenCompact(props.telemetry.compactionSavings.lastSavedTokens)} tokens，累计释放 ${formatTokenCompact(props.telemetry.compactionSavings.totalSavedTokens)} tokens。`
+                : props.telemetry.compactionEventsCount > 0
+                  ? `当前会话已累计触发 ${props.telemetry.compactionEventsCount} 次压缩（当前 Provider 未上报精确差值）。`
+                  : props.compactDisabledReason
+                    ? `当前记录中暂无已完成压缩（${props.compactDisabledReason}）。`
+                    : "当前记录中暂无已完成压缩。"}
             </Text>
+
+            {props.healthAdvisory && props.healthAdvisory.level !== "none" ? (
+              <View className="gap-2 rounded-2xl border border-warning-border bg-warning p-3">
+                <Text className="text-xs font-t3-bold text-warning-foreground">
+                  {props.healthAdvisory.title}
+                </Text>
+                <Text className="text-2xs leading-4 text-warning-foreground opacity-90">
+                  {props.healthAdvisory.description}
+                </Text>
+                <View className="flex-row flex-wrap items-center gap-2">
+                  {props.onBuildHandoff && props.onOpenHandoffThread ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const handoff = props.onBuildHandoff?.();
+                        if (!handoff) return;
+                        props.onClose();
+                        props.onOpenHandoffThread?.(handoff.markdown);
+                      }}
+                      className="rounded-full bg-primary px-3.5 py-1.5 active:opacity-80"
+                    >
+                      <Text className="text-xs font-t3-medium text-primary-foreground">
+                        一键带摘要开新窗
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  {props.threadState?.fuseTrippedReason != null && props.onResetFuse ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={props.onResetFuse}
+                      className="rounded-full border border-warning-border bg-card px-3 py-1.5 active:opacity-75"
+                    >
+                      <Text className="text-xs font-t3-medium text-foreground">
+                        解除自动压缩熔断
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
 
             {supportsStructuredCompact ? (
               <View className="gap-2.5 rounded-2xl border border-border-subtle bg-card p-3">
@@ -489,18 +535,36 @@ export function LunaMobileContextInspectorModal(props: {
                   <Text className="text-xs font-t3-bold text-foreground">
                     确定性结构化接力（开新窗 · 0 Token）
                   </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      setHandoffCopied(false);
-                      setHandoffPreview(props.onBuildHandoff?.() ?? null);
-                    }}
-                    className="rounded-full bg-secondary px-3 py-1.5 active:opacity-75"
-                  >
-                    <Text className="text-xs font-t3-medium text-foreground">
-                      {handoffPreview ? "重新生成接力包" : "生成接力包"}
-                    </Text>
-                  </Pressable>
+                  <View className="flex-row items-center gap-2">
+                    {props.onOpenHandoffThread ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          const handoff = props.onBuildHandoff?.();
+                          if (!handoff) return;
+                          props.onClose();
+                          props.onOpenHandoffThread?.(handoff.markdown);
+                        }}
+                        className="rounded-full bg-primary px-3 py-1.5 active:opacity-80"
+                      >
+                        <Text className="text-xs font-t3-medium text-primary-foreground">
+                          一键开新窗
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        setHandoffCopied(false);
+                        setHandoffPreview(props.onBuildHandoff?.() ?? null);
+                      }}
+                      className="rounded-full bg-secondary px-3 py-1.5 active:opacity-75"
+                    >
+                      <Text className="text-xs font-t3-medium text-foreground">
+                        {handoffPreview ? "重新生成预览" : "预览接力包"}
+                      </Text>
+                    </Pressable>
+                  </View>
                 </View>
                 <Text className="text-2xs text-foreground-muted">
                   纯前端提取原始目标、改动文件、失败命令与待办计划（上限 3000 字符），不调用模型。

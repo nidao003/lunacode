@@ -1009,6 +1009,12 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:luna-tasks-revision:${environmentId}`),
     ),
   );
+  const lunaAutoCompactionRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-auto-compaction-revision:${environmentId}`),
+    ),
+  );
   const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom((get) =>
@@ -1745,6 +1751,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.lunaTasksList,
       refreshTrigger: ({ environmentId }) => lunaTasksRevisionAtom(environmentId),
     }),
+    lunaAutoCompaction: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-auto-compaction:get",
+      tag: WS_METHODS.lunaAutoCompactionGet,
+      refreshTrigger: ({ environmentId }) => lunaAutoCompactionRevisionAtom(environmentId),
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2165,6 +2176,22 @@ export function createServerEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId }, registry) =>
         Effect.sync(() => {
           registry.update(lunaTasksRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    saveLunaAutoCompaction: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-auto-compaction:save",
+      tag: WS_METHODS.lunaAutoCompactionSave,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaAutoCompactionRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    resetLunaAutoCompactionFuse: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-auto-compaction:reset-fuse",
+      tag: WS_METHODS.lunaAutoCompactionResetFuse,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaAutoCompactionRevisionAtom(environmentId), (n) => n + 1);
         }),
     }),
     createLunaDiscussion: createEnvironmentRpcCommand(runtime, {

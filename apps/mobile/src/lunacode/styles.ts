@@ -1,19 +1,24 @@
 import type {
   LunaCompositionSegment,
+  LunaContextHealthAdvisory,
   LunaContextTelemetry,
 } from "@t3tools/client-runtime/lunacode/context-telemetry";
 import type { DeterministicHandoffResult } from "@t3tools/client-runtime/lunacode/handoff-builder";
 import type { SubscriptionTierTone } from "@t3tools/client-runtime/lunacode/subscription-tier";
 import type { AccountQuotaHealth } from "@t3tools/client-runtime/lunacode/usage-limits-view";
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
 
 export interface LunaMobileThreadContextProps {
   readonly telemetry: LunaContextTelemetry;
   readonly providerDriver: ProviderDriverKind | null;
+  readonly supportsCompact?: boolean | undefined;
   readonly isCompacting: boolean;
+  readonly healthAdvisory?: LunaContextHealthAdvisory | null | undefined;
+  readonly threadState?: LunaAutoCompactionThreadState | null | undefined;
   readonly onCompactContext: (instructions?: string) => void;
   readonly onBuildHandoff: () => DeterministicHandoffResult;
   readonly onOpenHandoffThread: (markdown: string) => void;
+  readonly onResetFuse?: (() => void) | undefined;
 }
 
 export function subscriptionTierBadgeClasses(tone: SubscriptionTierTone): {

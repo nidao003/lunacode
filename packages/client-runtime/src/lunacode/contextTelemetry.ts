@@ -1,4 +1,5 @@
 import type {
+  LunaAutoCompactionThreadState,
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
@@ -70,6 +71,7 @@ export interface LunaContextTelemetry {
     readonly lastSavedTokens: number | null;
     readonly totalSavedTokens: number;
   };
+  readonly compactionEventsCount: number;
   readonly recentTurns: ReadonlyArray<LunaContextTurnSummary>;
   readonly speedByRunId: ReadonlyMap<RunId, number>;
   readonly compositionBreakdown: ReadonlyArray<LunaCompositionSegment>;
@@ -408,6 +410,7 @@ export function deriveLunaContextTelemetry(
     : 0;
 
   let compactionCount = 0;
+  let compactionEventsCount = 0;
   let lastSavedTokens: number | null = null;
   let totalSavedTokens = 0;
 
@@ -432,6 +435,13 @@ export function deriveLunaContextTelemetry(
     switch (item.type) {
       case "compaction": {
         if (item.status === "completed") {
+          const belongsToActiveProviderThread =
+            input.activeProviderThreadId == null ||
+            item.providerThreadId == null ||
+            item.providerThreadId === input.activeProviderThreadId;
+          if (belongsToActiveProviderThread) {
+            compactionEventsCount += 1;
+          }
           const before = item.beforeTokenCount;
           const after = item.afterTokenCount;
           if (typeof before === "number" && typeof after === "number" && before >= after) {
@@ -490,6 +500,14 @@ export function deriveLunaContextTelemetry(
       default:
         toolChars += itemTextLength(record, ["message", "prompt", "reason"]);
         break;
+    }
+  }
+
+  if (compactionEventsCount === 0 && hasMessages) {
+    for (const message of input.messages ?? []) {
+      if (message.role === "user" && /^\/compact(?:\s|$)/i.test(message.text.trim())) {
+        compactionEventsCount += 1;
+      }
     }
   }
 
@@ -564,6 +582,7 @@ export function deriveLunaContextTelemetry(
       lastSavedTokens,
       totalSavedTokens,
     },
+    compactionEventsCount,
     recentTurns: [...chronologicalTurns].reverse(),
     speedByRunId,
     compositionBreakdown,
@@ -612,4 +631,91 @@ export function formatUsdRange(cost: LunaEstimatedCost): string {
     return `≈ ${formatOne(cost.minUsd)}`;
   }
   return `≈ ${formatOne(cost.minUsd)} – ${formatOne(cost.maxUsd)}`;
+}
+
+export interface LunaContextHealthAdvisory {
+  readonly level: "none" | "suggest" | "urgent";
+  readonly reason: "fuse_tripped" | "repeated_compaction" | "high_occupancy" | null;
+  readonly compactionCount: number;
+  readonly title: string;
+  readonly description: string;
+}
+
+export function evaluateLunaContextHealth(input: {
+  readonly telemetry: Pick<
+    LunaContextTelemetry,
+    "compactionEventsCount" | "usedPercent" | "usedTokens"
+  >;
+  readonly degradationWarningCompactions?: number | undefined;
+  readonly threadState?: Pick<
+    LunaAutoCompactionThreadState,
+    "autoCompactCount" | "fuseTrippedReason" | "fuseTrippedMessage"
+  > | null;
+  readonly hasConversation: boolean;
+}): LunaContextHealthAdvisory {
+  const warningThreshold = Math.max(1, input.degradationWarningCompactions ?? 2);
+  const compactionCount = Math.max(
+    input.telemetry.compactionEventsCount,
+    input.threadState?.autoCompactCount ?? 0,
+  );
+  if (!input.hasConversation) {
+    return {
+      level: "none",
+      reason: null,
+      compactionCount: 0,
+      title: "",
+      description: "",
+    };
+  }
+
+  if (input.threadState?.fuseTrippedReason != null) {
+    const title =
+      input.threadState.fuseTrippedReason === "low_gain"
+        ? "自动压缩已熔断（继续压缩空间不足）"
+        : input.threadState.fuseTrippedReason === "error"
+          ? "自动压缩异常已暂停（建议切换新会话）"
+          : `已连续压缩 ${compactionCount} 次，已熔断以保护推理质量`;
+    return {
+      level: "urgent",
+      reason: "fuse_tripped",
+      compactionCount,
+      title,
+      description:
+        input.threadState.fuseTrippedMessage ??
+        "继续在当前长会话堆叠压缩容易丢失约束与代码细节，建议一键带结构化摘要开启新会话。",
+    };
+  }
+
+  if (compactionCount >= warningThreshold) {
+    return {
+      level: compactionCount >= warningThreshold + 1 ? "urgent" : "suggest",
+      reason: "repeated_compaction",
+      compactionCount,
+      title: `当前会话已压缩 ${compactionCount} 次，推理智商可能开始衰减`,
+      description:
+        "多轮摘要会不断稀释早期约束与报错细节，建议一键带确定性摘要开新窗口继续（0 额外 Token）。",
+    };
+  }
+
+  if (
+    compactionCount >= 1 &&
+    input.telemetry.usedPercent !== null &&
+    input.telemetry.usedPercent >= 85
+  ) {
+    return {
+      level: "suggest",
+      reason: "high_occupancy",
+      compactionCount,
+      title: `已压缩过且上下文再次达到 ${Math.round(input.telemetry.usedPercent)}%`,
+      description: "比起再次有损压缩，直接带着变更文件、报错与待办开新会话能保持更高回答质量。",
+    };
+  }
+
+  return {
+    level: "none",
+    reason: null,
+    compactionCount,
+    title: "",
+    description: "",
+  };
 }

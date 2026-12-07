@@ -3,6 +3,7 @@ import { SettingsGroup } from "~/components/settings/SettingsGroup";
 import { SettingsSection } from "~/components/settings/settingsLayout";
 import { Button } from "~/components/ui/button";
 import { resolveCloudAuthMode } from "~/cloud/publicConfig";
+import { LunaAutoCompactionSettingsCard } from "./LunaAutoCompactionSettingsCard";
 import { LunaServerUrlConfigCard } from "./LunaServerUrlConfigCard";
 import { DEFAULT_COMPACT_TEMPLATE_TEXT, useLunaPreferences } from "./preferences";
 
@@ -264,6 +265,8 @@ export function LunaCodeSettingsSection() {
       </SettingsGroup>
 
       {/* /compact 保留重点模板与合规准则 */}
+      <LunaAutoCompactionSettingsCard />
+
       <SettingsGroup>
         <div className="space-y-3 p-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">

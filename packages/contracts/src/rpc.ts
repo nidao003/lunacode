@@ -164,6 +164,15 @@ import {
   LunaSquadUpsertInput,
 } from "./lunaAgents.ts";
 import {
+  LunaAutoCompactionError,
+  LunaAutoCompactionGetInput,
+  LunaAutoCompactionGetResult,
+  LunaAutoCompactionResetFuseInput,
+  LunaAutoCompactionResetFuseResult,
+  LunaAutoCompactionSaveInput,
+  LunaAutoCompactionSaveResult,
+} from "./lunaAutoCompaction.ts";
+import {
   LunaTaskCreateInput,
   LunaTaskCreateResult,
   LunaTaskDeleteInput,
@@ -835,6 +844,9 @@ export const WS_METHODS = {
   lunaDiscussionsAddMember: "luna.discussions.addMember",
   lunaDiscussionsRemoveMember: "luna.discussions.removeMember",
   lunaDiscussionsDelete: "luna.discussions.delete",
+  lunaAutoCompactionGet: "luna.autoCompaction.get",
+  lunaAutoCompactionSave: "luna.autoCompaction.save",
+  lunaAutoCompactionResetFuse: "luna.autoCompaction.resetFuse",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2665,6 +2677,24 @@ const WsLunaDiscussionsDeleteRpc = Rpc.make(WS_METHODS.lunaDiscussionsDelete, {
   error: Schema.Union([LunaDiscussionError, EnvironmentAuthorizationError]),
 });
 
+const WsLunaAutoCompactionGetRpc = Rpc.make(WS_METHODS.lunaAutoCompactionGet, {
+  payload: LunaAutoCompactionGetInput,
+  success: LunaAutoCompactionGetResult,
+  error: Schema.Union([LunaAutoCompactionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaAutoCompactionSaveRpc = Rpc.make(WS_METHODS.lunaAutoCompactionSave, {
+  payload: LunaAutoCompactionSaveInput,
+  success: LunaAutoCompactionSaveResult,
+  error: Schema.Union([LunaAutoCompactionError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaAutoCompactionResetFuseRpc = Rpc.make(WS_METHODS.lunaAutoCompactionResetFuse, {
+  payload: LunaAutoCompactionResetFuseInput,
+  success: LunaAutoCompactionResetFuseResult,
+  error: Schema.Union([LunaAutoCompactionError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -2875,6 +2905,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLunaDiscussionsAddMemberRpc,
   WsLunaDiscussionsRemoveMemberRpc,
   WsLunaDiscussionsDeleteRpc,
+  WsLunaAutoCompactionGetRpc,
+  WsLunaAutoCompactionSaveRpc,
+  WsLunaAutoCompactionResetFuseRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

@@ -1,4 +1,4 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
 import { useState } from "react";
 import { Button } from "~/components/ui/button";
 import {
@@ -13,6 +13,7 @@ import {
 } from "~/components/ui/dialog";
 import {
   type LunaCompositionSegment,
+  type LunaContextHealthAdvisory,
   type LunaContextTelemetry,
   formatCountdownClock,
   formatDurationZh,
@@ -39,9 +40,12 @@ interface LunaContextInspectorDialogProps {
   readonly canCompact: boolean;
   readonly compactDisabledReason?: string | null;
   readonly providerDriver?: ProviderDriverKind | null | undefined;
+  readonly healthAdvisory?: LunaContextHealthAdvisory | null | undefined;
+  readonly threadState?: LunaAutoCompactionThreadState | null | undefined;
   readonly onCompactContext: (instructions?: string) => void;
   readonly onBuildHandoff?: (() => DeterministicHandoffResult) | undefined;
   readonly onOpenHandoffThread?: ((markdown: string) => void) | undefined;
+  readonly onResetFuse?: (() => void) | undefined;
 }
 
 export function LunaContextInspectorDialog({
@@ -52,9 +56,12 @@ export function LunaContextInspectorDialog({
   canCompact,
   compactDisabledReason,
   providerDriver,
+  healthAdvisory = null,
+  threadState = null,
   onCompactContext,
   onBuildHandoff,
   onOpenHandoffThread,
+  onResetFuse,
 }: LunaContextInspectorDialogProps) {
   const [preferences, updatePreferences] = useLunaPreferences();
   const modelKey = telemetry.model ?? "__default__";
@@ -421,11 +428,40 @@ export function LunaContextInspectorDialog({
 
               <p className="text-xs text-muted-foreground">
                 {telemetry.compactionSavings.count > 0
-                  ? `已记录 ${telemetry.compactionSavings.count} 次压缩，最近一次释放 ${formatTokenCompact(telemetry.compactionSavings.lastSavedTokens)} tokens，累计释放 ${formatTokenCompact(telemetry.compactionSavings.totalSavedTokens)} tokens。`
-                  : compactDisabledReason
-                    ? `当前记录中暂无已完成的压缩（${compactDisabledReason}）。`
-                    : "当前记录中暂无已完成的压缩。按同一次压缩前后的上下文差值统计，可用来判断腾出了多少窗口空间。"}
+                  ? `已记录 ${telemetry.compactionSavings.count} 次压缩（共 ${telemetry.compactionEventsCount} 次压缩事件），最近一次释放 ${formatTokenCompact(telemetry.compactionSavings.lastSavedTokens)} tokens，累计释放 ${formatTokenCompact(telemetry.compactionSavings.totalSavedTokens)} tokens。`
+                  : telemetry.compactionEventsCount > 0
+                    ? `当前会话已累计触发 ${telemetry.compactionEventsCount} 次压缩（当前 Provider 未上报精确差值）。`
+                    : compactDisabledReason
+                      ? `当前记录中暂无已完成的压缩（${compactDisabledReason}）。`
+                      : "当前记录中暂无已完成的压缩。按同一次压缩前后的上下文差值统计，可用来判断腾出了多少窗口空间。"}
               </p>
+
+              {healthAdvisory && healthAdvisory.level !== "none" ? (
+                <div className="space-y-2 rounded-lg border border-warning/45 bg-warning-surface p-3 text-xs text-warning-foreground">
+                  <div className="font-medium">{healthAdvisory.title}</div>
+                  <p className="opacity-90">{healthAdvisory.description}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {onBuildHandoff && onOpenHandoffThread ? (
+                      <Button
+                        size="xs"
+                        variant="default"
+                        onClick={() => {
+                          const handoff = onBuildHandoff();
+                          onOpenChange(false);
+                          onOpenHandoffThread(handoff.markdown);
+                        }}
+                      >
+                        一键带摘要开新窗
+                      </Button>
+                    ) : null}
+                    {threadState?.fuseTrippedReason != null && onResetFuse ? (
+                      <Button size="xs" variant="outline" onClick={onResetFuse}>
+                        解除自动压缩熔断
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
 
               {supportsStructuredCompact ? (
                 <div className="space-y-2 rounded-lg border border-border/60 bg-muted/20 p-3 text-xs">
@@ -482,16 +518,31 @@ export function LunaContextInspectorDialog({
                     <span className="font-medium text-foreground">
                       确定性结构化接力（开新窗 · 零额外 Token）
                     </span>
-                    <Button
-                      size="xs"
-                      variant="secondary"
-                      onClick={() => {
-                        setHandoffCopied(false);
-                        setHandoffPreview(onBuildHandoff());
-                      }}
-                    >
-                      {handoffPreview ? "重新生成接力包" : "生成接力包"}
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      {onOpenHandoffThread ? (
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() => {
+                            const handoff = onBuildHandoff();
+                            onOpenChange(false);
+                            onOpenHandoffThread(handoff.markdown);
+                          }}
+                        >
+                          一键开新窗
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        onClick={() => {
+                          setHandoffCopied(false);
+                          setHandoffPreview(onBuildHandoff());
+                        }}
+                      >
+                        {handoffPreview ? "重新生成预览" : "预览接力包"}
+                      </Button>
+                    </div>
                   </div>
                   <p className="text-muted-foreground">
                     纯前端提取原始目标、改动文件、失败命令与待办计划（上限 3000 字符），不调用模型。
