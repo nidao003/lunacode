@@ -88,11 +88,11 @@ Core algorithms live in `packages/client-runtime/src/lunacode/` and render nativ
 - **8 curated templates (6 auto-seeded on first run):** Auto-seeds 6 `manual` templates once per installation via `.lunacode-flow-presets.json` (`bug-repro-fix`, `pr-dual-review`, `ci-doctor-autofix`, `docs-drift-sync`, `release-notes-prep`, `daily-repo-standup`), plus on-demand `issue-triage` and `feature-plan-ship`.
 - **Cross-surface orchestration & MCP:** Exposes the `workflows.start` RPC and in-thread `t3_flow_*` MCP tools (supporting versioned `vN+1` flows), paired with an interactive Web/Desktop DAG canvas + live run viewer and a Mobile vertical stage studio.
 
-### Cross-Surface Orchestration, Squads, Kanban, Discussions & Analytics (`LUNA-022`–`LUNA-033`)
+### Cross-Surface Orchestration, Squads, Kanban, Discussions & Analytics (`LUNA-022`–`LUNA-034`)
 
-- **Quota-aware delegation & Antumi UX (`LUNA-022`, `LUNA-023`, `LUNA-024`):** Uses local cached `usageLimits` to guard `orchestrator_capabilities` / delegation against exhausted instances, adds a hover send-mode card (`LunaComposerSendCard`), collapsible work rails, and live subagent fan-out graphs (`LunaDelegationFanoutCard`).
+- **Quota-aware delegation, Antumi UX & unified Subagents panel (`LUNA-022`, `LUNA-023`, `LUNA-024`):** Uses local cached `usageLimits` to guard `orchestrator_capabilities` / delegation against exhausted instances, adds a hover send-mode card (`LunaComposerSendCard`), collapsible work rails, live subagent fan-out graphs (`LunaDelegationFanoutCard`), and embeds locate/follow-up/quick-delegate controls directly into upstream's `ThreadSubagentsPanel`.
 - **Overview, Agent Squads, Kanban & Read-Only Roundtable (`LUNA-025`, `LUNA-026`, `LUNA-028`, `LUNA-029`):** Adds top-level `/overview`, static `.md` agent profiles and Squads in `/agents`, dependency-guarded `/tasks` Kanban (`<stateDir>/lunacode/tasks/`), and strictly read-only multi-agent `/discussions` (`luna-disc:*`) without modifying `statev2.sqlite`.
-- **Usage Bento & 53w Heatmap (`LUNA-027`):** Dual SVG Donut charts, 53-week 3-mode token activity heatmap, and per-provider Bento cards.
+- **Usage Bento, 53w Heatmap & Account/Project Scoping (`LUNA-027`, `LUNA-034`):** Dual SVG Donut charts, 53-week 3-mode token activity heatmap, per-provider Bento cards, plus account (`instanceIds`) and project/worktree usage filtering and per-project cost breakdown across Web and Mobile.
 - **Live Permission Sync & Platform Hardening (`LUNA-030`, `LUNA-031`, `LUNA-033`):** Syncs runtime permission mode updates immediately mid-turn and on steer (`LUNA-031`), resolves native `*64.exe` launchers for Windows JetBrains IDEs (`LUNA-030`), and adds Windows 11 WCO titlebar insets plus active-model sub-provider grouping (`LUNA-033`).
 
 ---
