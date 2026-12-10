@@ -31,7 +31,7 @@ export interface CloudPublicConfig {
 
 const LUNA_AUTH_URL_OVERRIDE_STORAGE_KEY = "lunacode.connect.serverUrl.v1";
 
-export function trimNonEmpty(value: string | undefined): string | null {
+export function trimNonEmpty(value: string | null | undefined): string | null {
   return value?.trim() || null;
 }
 
@@ -131,20 +131,30 @@ export function resolveLunaAuthUrl(): string | null {
   return readLunaAuthUrlOverride() ?? resolveDefaultLunaAuthUrl();
 }
 
+function resolveConnectConfig() {
+  const clerkPublishableKey = trimNonEmpty(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY);
+  const clerkJwtTemplate = trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE);
+  const relayUrl = trimNonEmpty(import.meta.env.VITE_T3CODE_RELAY_URL);
+
+  // Keep each deployment's Clerk identity and relay together, even with a partial override.
+  if (!clerkPublishableKey && !clerkJwtTemplate && !relayUrl && typeof window !== "undefined") {
+    const bundled = window.desktopBridge?.connectConfig;
+    if (bundled) return bundled;
+  }
+  return { clerkPublishableKey, clerkJwtTemplate, relayUrl };
+}
+
 export function resolveCloudPublicConfig(): CloudPublicConfig {
   const overrideUrl = readLunaAuthUrlOverride();
   const lunaAuthUrl = overrideUrl ?? resolveDefaultLunaAuthUrl();
   const allowLoopbackHttp = lunaAuthUrl !== null && isLoopbackHttpUrl(lunaAuthUrl);
-  const rawRelay =
-    overrideUrl ??
-    (import.meta.env.VITE_T3CODE_RELAY_URL as string | undefined) ??
-    lunaAuthUrl ??
-    "";
+  const connect = resolveConnectConfig();
+  const useSelfHostedOnly =
+    overrideUrl !== null || (isLunaSelfHostedAuthEnabled() && !connect.clerkPublishableKey);
+  const rawRelay = overrideUrl ?? connect.relayUrl ?? lunaAuthUrl ?? "";
   return {
-    clerkPublishableKey: trimNonEmpty(
-      import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined,
-    ),
-    clerkJwtTemplate: trimNonEmpty(import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined),
+    clerkPublishableKey: useSelfHostedOnly ? null : trimNonEmpty(connect.clerkPublishableKey),
+    clerkJwtTemplate: useSelfHostedOnly ? null : trimNonEmpty(connect.clerkJwtTemplate),
     relayUrl: normalizeConnectRelayUrl(rawRelay, allowLoopbackHttp),
     relayTracing: {
       tracesUrl: normalizeSecureUrl(
@@ -191,8 +201,7 @@ export function resolveRelayTracingConfig() {
 
 export type CloudAuthMode = "lunacode" | "clerk";
 
-export function resolveCloudAuthMode(): CloudAuthMode | null {
-  const config = resolveCloudPublicConfig();
+export function resolveCloudAuthMode(config = resolveCloudPublicConfig()): CloudAuthMode | null {
   const lunaAuthUrl = resolveLunaAuthUrl();
   if (
     !config.clerkPublishableKey &&
@@ -200,7 +209,6 @@ export function resolveCloudAuthMode(): CloudAuthMode | null {
   ) {
     return "lunacode";
   }
-
   if (!config.clerkPublishableKey || !config.clerkJwtTemplate || !config.relayUrl) {
     return null;
   }
@@ -231,8 +239,8 @@ export function resolveCloudAuthMode(): CloudAuthMode | null {
   }
 }
 
-export function hasCloudPublicConfig(): boolean {
-  return resolveCloudAuthMode() !== null;
+export function hasCloudPublicConfig(config = resolveCloudPublicConfig()): boolean {
+  return resolveCloudAuthMode(config) !== null;
 }
 
 export function resolveRelayClerkTokenOptions() {

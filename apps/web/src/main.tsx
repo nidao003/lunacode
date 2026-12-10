@@ -5,7 +5,11 @@ import "@fontsource-variable/inter";
 import "./index.css";
 
 import { trackKeyboardLayout } from "./keyboardLayout";
-import { hasCloudPublicConfig, resolveCloudAuthMode } from "./cloud/publicConfig";
+import {
+  hasCloudPublicConfig,
+  resolveCloudAuthMode,
+  resolveCloudPublicConfig,
+} from "./cloud/publicConfig";
 import { isElectron } from "./env";
 import { startAppServices } from "./appInit";
 import { AppRoot } from "./AppRoot";
@@ -17,8 +21,9 @@ import.meta.hot?.dispose(stopTrackingKeyboardLayout);
 
 const router = startAppServices();
 
-const authMode = resolveCloudAuthMode();
-const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined;
+const cloudConfig = resolveCloudPublicConfig();
+const authMode = resolveCloudAuthMode(cloudConfig);
+const { clerkPublishableKey } = cloudConfig;
 
 const app = <AppRoot router={router} />;
 
@@ -26,7 +31,7 @@ const app = <AppRoot router={router} />;
 const managedAuthShellModule =
   authMode === "lunacode"
     ? import("./lunacode/LunaManagedAuthShell")
-    : authMode === "clerk" && clerkPublishableKey && hasCloudPublicConfig()
+    : authMode === "clerk" && clerkPublishableKey && hasCloudPublicConfig(cloudConfig)
       ? isElectron
         ? import("./components/clerk/ElectronManagedAuthShell")
         : import("./components/clerk/BrowserManagedAuthShell")

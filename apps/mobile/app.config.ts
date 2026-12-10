@@ -255,7 +255,7 @@ const config: ExpoConfig = {
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
-  version: repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1",
+  version: repoEnv.T3CODE_MOBILE_VERSION ?? "1.2.0",
   runtimeVersion: {
     // Skip costly fingerprinting on dev launches; preview and production OTAs require matching native projects.
     policy: runtimeVersionPolicy,
@@ -276,7 +276,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
-    buildNumber: String(deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1")),
+    buildNumber: String(deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.2.0")),
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
     appleTeamId: isIosPersonalTeamBuild
       ? repoEnv.T3CODE_IOS_TEAM_ID?.trim() || undefined
@@ -329,7 +329,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
-    versionCode: deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.1.1"),
+    versionCode: deriveMobileBuildNumber(repoEnv.T3CODE_MOBILE_VERSION ?? "1.2.0"),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -445,7 +445,8 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "Allow LunaCode to access your camera so you can scan pairing QR codes.",
+        cameraPermission:
+          "Allow LunaCode to use your camera to scan pairing QR codes and take photos to attach.",
         microphonePermission: false,
         barcodeScannerEnabled: true,
         recordAudioAndroid: false,
@@ -503,6 +504,7 @@ const config: ExpoConfig = {
     // MainActivity mods run in reverse order; extend the tablet-orientation override.
     "./plugins/withAndroidWindowDisplayMetrics.cjs",
     "./plugins/withAndroidTabletOrientation.cjs",
+    "./plugins/withAndroidFreshLaunchIntent.cjs",
     ...(isIosPersonalTeamBuild ? ["./plugins/withoutIosPersonalTeamCapabilities.cjs"] : []),
   ],
   extra: {
