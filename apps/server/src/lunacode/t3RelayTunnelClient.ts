@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - Zero-dependency RFC 6455 binary tunnel socket client runs outside Effect fibers.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Zero-dependency RFC 6455 binary tunnel socket client runs outside Effect fibers.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";

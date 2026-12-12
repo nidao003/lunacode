@@ -66,8 +66,11 @@
         // graphqlgen reads its config.
         "graphql.config.ts",
       ],
-      // The generated operations export every selection's class.
-      "ignoreIssues": { "**/*.graphql.ts": ["exports", "types", "namespaceMembers"] },
+      "ignoreIssues": {
+        "**/*.graphql.ts": ["exports", "types", "namespaceMembers"],
+        // LunaCode retains the upstream worker implementation without starting it.
+        "src/orchestration-v2/BackgroundCompactionService.ts": ["exports"],
+      },
       // Keep the transitive Effect runtime pinned for standalone npm installs.
       // The Vite+ web build prerequisite.
       // Native and disk-loaded provider packages stay external to the bundle; the
@@ -79,6 +82,8 @@
         "koffi",
         "speech-rule-engine",
         "transcribe-cpp",
+        // Required by name inside the cleanup tagger's inline worker.
+        "onnxruntime-node",
       ],
     },
     "apps/desktop": {
@@ -114,8 +119,8 @@
       "ignoreIssues": { "src/components/ui/*.tsx": ["exports", "nsExports", "duplicates"] },
     },
     "apps/docs": {
-      // The blume CLI loads its config by file name.
-      "entry": ["blume.config.ts!"],
+      // The blume CLI loads its config and component overrides by file name.
+      "entry": ["blume.config.ts!", "components.ts!"],
     },
     "apps/marketing": {
       // `astro check` runs from the typecheck task in vite.config.ts, which knip does not read.

@@ -43,7 +43,7 @@ import * as Result from "effect/Result";
 import { PlusIcon } from "lucide-react";
 import { useContext, useRef, useState, type ReactNode } from "react";
 import { LUNACODE_CONNECT_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, plural, T, useGT, useMessages, Var } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
 import { isDesktopLocalConnectionTarget } from "../../connection/desktopLocal";
@@ -115,7 +115,6 @@ import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
 import { providerClients } from "./providerDriverMeta";
 import { useSearchableSetting } from "./settingsSearch";
-import { CompactIdleThreadsRow } from "./SettingsPanels";
 import {
   backgroundActivityOverrideSettings,
   buildProviderInstanceUpdatePatch,
@@ -1250,12 +1249,14 @@ export function EnvironmentProviderSettings({
                 }
               />
               <span className="text-xs text-muted-foreground">
-                <T>seconds</T>
+                {gt`${plural(
+                  { count: providerHealthRefreshIntervalSeconds },
+                  { one: "second", other: "seconds" },
+                )}`}
               </span>
             </div>
           }
         />
-        <CompactIdleThreadsRow />
       </SettingsSection>
 
       {isAddInstanceDialogOpen && !readOnly ? (

@@ -14,17 +14,9 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
 
-const APPROVAL_ICON_BY_KIND = {
-  command: "terminal",
-  "file-change": "square-pen",
-  "file-read": "eye",
-  permission: "wrench",
-  "mcp-elicitation": "hammer",
-} satisfies Record<PendingApproval["requestKind"], WorkEntryIconName>;
-
+/** A pending approval as one card: what is asked, the request itself, then the answers. */
 export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalRow({
   approval,
 }: {
@@ -35,7 +27,6 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
   const meta = APPROVAL_KIND_META[approval.requestKind];
   const { pushHooks } = approval;
   const label = pushHooks ? PUSH_HOOKS_APPROVAL_LABEL : meta.label;
-  const iconName = pushHooks ? "terminal" : APPROVAL_ICON_BY_KIND[approval.requestKind];
   const canRespond = approval.responseCapability === "live";
 
   return (
@@ -43,67 +34,65 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
       role="group"
       aria-label={m(label)}
       data-v2-item-type="approval_request"
-      className="my-1.5 rounded-xl border border-warning/35 bg-warning/6 px-3.5 py-2.5 text-xs shadow-xs"
+      className="my-1.5 flex min-w-0 flex-col gap-2.5 rounded-xl border border-warning/35 bg-warning/6 p-3 text-xs shadow-xs"
     >
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <ToolActivityIconView
-          icon={undefined}
-          fallbackName={iconName}
-          className="block size-4 shrink-0 stroke-2 text-warning"
-          muted={false}
-        />
-        <span className="inline-flex items-center gap-1 font-semibold text-warning">
-          <ShieldIcon aria-hidden className="size-3.5 shrink-0" />
-          <T>Waiting for approval</T>
-        </span>
-        <span aria-hidden className="text-muted-foreground/60">
-          ·
-        </span>
-        <span className="font-medium text-foreground">{m(label)}</span>
-        {approval.appName ? (
-          <span className="rounded-md border border-border/70 bg-background/80 px-1.5 py-0.5 text-2xs font-medium text-foreground/85">
-            {approval.appName}
+      <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
+          <ShieldIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <span className="min-w-0 text-sm font-medium text-foreground wrap-anywhere">
+              {m(label)}
+            </span>
+            <span className="font-medium text-warning">
+              <T>Waiting for approval</T>
+            </span>
+            {approval.appName ? (
+              <span className="min-w-0 truncate text-muted-foreground">{approval.appName}</span>
+            ) : null}
+          </div>
+        </div>
+        {approval.fullAccessOverride ? (
+          <span className="ms-auto">
+            <Popover>
+              <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
+                {m(FULL_ACCESS_OVERRIDE_QUESTION)}
+              </PopoverTrigger>
+              <PopoverPopup
+                aria-label={m(FULL_ACCESS_OVERRIDE_QUESTION)}
+                tooltipStyle
+                side="top"
+                className="max-w-[min(22rem,calc(100vw-2rem))] whitespace-normal"
+              >
+                {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
+              </PopoverPopup>
+            </Popover>
           </span>
         ) : null}
-        {approval.fullAccessOverride ? (
-          <Popover>
-            <PopoverTrigger openOnHover render={<InlineButton tone="muted" />}>
-              {m(FULL_ACCESS_OVERRIDE_QUESTION)}
-            </PopoverTrigger>
-            <PopoverPopup
-              aria-label={m(FULL_ACCESS_OVERRIDE_QUESTION)}
-              tooltipStyle
-              side="top"
-              className="max-w-[min(22rem,calc(100vw-2rem))] whitespace-normal"
-            >
-              {fullAccessOverrideExplanation(approval.fullAccessOverride, m)}
-            </PopoverPopup>
-          </Popover>
-        ) : null}
       </div>
-
-      <div className="mt-2 rounded-lg border border-border/70 bg-background/85 px-2.5 py-2">
+      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border/70 bg-background/85 px-2.5 py-2">
         {pushHooks ? (
           <>
             <span className="block min-w-0 text-foreground select-text! wrap-anywhere">
               {m(PUSH_HOOKS_APPROVAL_QUESTION)}
             </span>
-            <div className="mt-1.5">
-              <PushHooksApprovalDetails pushHooks={pushHooks} />
-            </div>
+            <PushHooksApprovalDetails pushHooks={pushHooks} />
           </>
         ) : (
-          <ApprovalText text={approval.detail || m(meta.label)} label={m(meta.detailLabel)} />
+          <ApprovalText
+            text={approval.detail || m(meta.label)}
+            label={m(meta.detailLabel)}
+            {...(approval.requestKind === "command"
+              ? {}
+              : { className: "font-sans text-muted-foreground" })}
+          />
         )}
       </div>
-
       {approval.reason ? (
-        <p className="mt-2 text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
+        <p className="text-muted-foreground select-text wrap-anywhere">{approval.reason}</p>
       ) : null}
-
-      <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        {canRespond ? (
-          onRespondToApproval ? (
+      {canRespond ? (
+        onRespondToApproval ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             <ComposerPendingApprovalActions
               presentation="composer"
               requestId={approval.requestId}
@@ -113,13 +102,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
               options={approval.options}
               onRespondToApproval={onRespondToApproval}
             />
-          ) : null
-        ) : (
-          <span className="text-warning">
-            <T>Provider process is gone. Interrupt or restart the run to respond.</T>
-          </span>
-        )}
-      </div>
+          </div>
+        ) : null
+      ) : (
+        <p className="text-warning">
+          <T>Provider process is gone. Interrupt or restart the run to respond.</T>
+        </p>
+      )}
     </div>
   );
 });

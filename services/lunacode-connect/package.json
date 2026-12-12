@@ -6,5 +6,8 @@
   "scripts": {
     "start": "node --experimental-strip-types --no-warnings src/index.ts",
     "test": "node --experimental-strip-types --test test/connect.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:"
   }
 }

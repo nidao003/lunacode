@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises raw RFC 6455 binary tunnel frames against local Node HTTP and TCP servers.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises raw RFC 6455 binary tunnel frames against local Node HTTP and TCP servers.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";

@@ -21,6 +21,8 @@
 
 > **Fork Notice:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an independent open-source fork of [**T3 Code**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License). `main` is a read-only mirror of `upstream/main`; all LunaCode enhancements live on the [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) branch and maintain full database compatibility with `~/.t3/userdata`.
 
+> **Current version:** **LunaCode 1.3.0**, based on upstream **T3 Code v0.1.16**. Read the [bilingual release notes](./docs/releases/v1.3.0.md).
+
 LunaCode runs the coding agents already installed on your machine and unifies them across **Desktop**, **Web**, and **Mobile (iOS & Android)**. It supports Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, Kimi Code, and any [ACP](./docs/user/providers-acp.md) agent using your own subscriptions and credentials.
 
 ---
@@ -46,7 +48,7 @@ LunaCode runs the coding agents already installed on your machine and unifies th
 
 ### Detailed Feature Breakdown
 
-All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) (`LUNA-001`–`LUNA-034`, synced with upstream T3 Code `v0.1.15`) and detailed in the [LunaCode Guide](./docs/lunacode.md):
+All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) (`LUNA-001`–`LUNA-034`, synced with upstream T3 Code `v0.1.16`) and detailed in the [LunaCode Guide](./docs/lunacode.md):
 
 1. **Independent Identity, Chang'e Artwork & Safe Coexistence (`LUNA-001`, `LUNA-002`)**
    - Ships with independent macOS/Windows/Linux bundle ID (`com.nidao003.lunacode`) and mobile bundle ID (`com.nidao003.lunacode.mobile`), moon-themed icons (`assets/lunacode/`), and isolated `lunacode-v2` Electron state.
@@ -123,18 +125,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. Export an offline linux/amd64 .tar.gz archive for manual server upload
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:1.2.0 \
-  --export-tar ./lunacode-connect-1.2.0-linux-amd64.tar.gz
+  --tag lunacode-connect:1.3.0 \
+  --export-tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
 
 # Import and start on the target server:
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.2.0-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
 
 # C. Build & push a multi-arch image (amd64 + arm64) to your own Docker Hub repo
 docker login -u <your-dockerhub-username>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <your-dockerhub-username>/lunacode-connect:latest \
-  --tag <your-dockerhub-username>/lunacode-connect:1.2.0 \
+  --tag <your-dockerhub-username>/lunacode-connect:1.3.0 \
   --push
 ```
 

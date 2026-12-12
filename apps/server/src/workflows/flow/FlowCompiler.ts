@@ -1,4 +1,4 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Runs bounded subprocesses for declarative precheck and script nodes via child_process.execFile (no shell interpolation).
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Runs bounded subprocesses for declarative precheck and script nodes via child_process.execFile (no shell interpolation).
 import * as NodeChildProcess from "node:child_process";
 
 import {

@@ -36,7 +36,7 @@ import { toastManager } from "../components/ui/toast";
 import { Tooltip, TooltipTrigger } from "../components/ui/tooltip";
 import { AgentElapsed } from "../components/chat/AgentElapsed";
 import { SubagentTooltipContent } from "../components/chat/SubagentTooltipContent";
-import { EnvironmentSubagentAvatar, SubagentElapsed } from "../components/chat/V2LifecycleRow";
+import { EnvironmentSubagentAvatar } from "../components/chat/V2LifecycleRow";
 import { ThreadHoverCardPopup } from "../components/ThreadHoverCard";
 import { LunaDelegationDialog } from "./LunaDelegationDialog";
 import { useLunaDelegationFocusStore } from "./lunaDelegationFocusStore";
@@ -236,7 +236,7 @@ export function LunaDelegationCard(props: {
                 runtimeAgent ? (
                   <AgentElapsed agent={runtimeAgent} />
                 ) : (
-                  <SubagentElapsed agent={timing} />
+                  <AgentElapsed agent={timing} />
                 )
               }
               status={status}
@@ -278,7 +278,7 @@ export function LunaDelegationCard(props: {
 
         <footer className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-2xs">
           <span className="text-muted-foreground tabular-nums">
-            <SubagentElapsed agent={timing} />
+            <AgentElapsed agent={timing} />
           </span>
           <div className="flex items-center gap-3">
             {open !== null ? (

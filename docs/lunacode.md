@@ -4,6 +4,8 @@
   <strong>English</strong> · <a href="./lunacode.zh-CN.md">简体中文</a>
 </p>
 
+- **Version:** [LunaCode 1.3.0 release notes (English / 简体中文)](./releases/v1.3.0.md), based on upstream T3 Code v0.1.16.
+
 > **Upstream attribution:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an open-source fork of [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License).
 
 LunaCode preserves upstream T3 Code's multi-provider orchestration engine, remote architecture, and `~/.t3/userdata` database schema while adding privacy-by-default telemetry settings, a zero-dependency self-hosted Docker backend + `"t3_relay"` tunnel (`nidao008/lunacode-connect`), runtime backend server URL configuration, official-ToS-compliant quota/account tooling, cross-surface context & cache observability, explicit approval confirmation cards, read-only repo git history, LAN `.local` mDNS pairing, Antigravity media/session hardening, and a declarative `*.flow.json` visual DAG workflow studio across Web/Desktop and Mobile.
@@ -65,7 +67,7 @@ Core algorithms live in `packages/client-runtime/src/lunacode/` and render nativ
 ### Structured `/compact`, Auto-Compaction & Deterministic Handoff (`LUNA-005`, `LUNA-032`)
 
 - **Structured `/compact` templates (opt-in, off by default):** Appends structured formatting rules when enabled without altering upstream behavior by default.
-- **Multi-provider turn-boundary auto-compaction (`LUNA-032`, opt-in, off by default):** Supports every provider declaring `/compact`, with global defaults + per-CLI driver overrides (`driverOverrides`), dual `% + K tokens` thresholds, minimum reduction & consecutive-count circuit breakers, and zero-LLM structured new-thread handoff when context fatigue is detected.
+- **Multi-provider turn-boundary auto-compaction (`LUNA-032`, opt-in, off by default):** Supports every provider declaring `/compact`, with global defaults + per-CLI driver overrides (`driverOverrides`), dual `% + K tokens` thresholds, minimum reduction & consecutive-count circuit breakers, and zero-LLM structured new-thread handoff when context fatigue is detected. This is LunaCode's only automatic compaction policy; the upstream background and idle compaction workers stay dormant.
 - **Deterministic handoff:** Generates a structured summary draft from local state into a new thread without hidden LLM calls.
 
 ### Approval Confirmation Card & Read-Only Git History (`LUNA-018`, `LUNA-016`)

@@ -243,7 +243,7 @@ const startLocalBackend = Effect.gen(function* () {
   // A backend started while another server holds this home's lock can only exit with code 78.
   if (
     !(settings.wslOnly && settings.wslBackendEnabled) &&
-    !(yield* DesktopHomeOwner.reclaimHomeFromSshServer()) &&
+    !(yield* DesktopHomeOwner.awaitHomeAvailable()) &&
     (yield* LunaHomeConflictGuard.ensureHomeOwnershipAvailable()) === "quit"
   ) {
     yield* logBootstrapWarning("bootstrap aborted due to userdata ownership conflict");

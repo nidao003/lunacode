@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure presentation helper outside an Effect runtime; clock-bound callers pass explicit `now`.
+// oxlint-disable effecttsgo/global-date -- Pure presentation helper outside an Effect runtime; clock-bound callers pass explicit `now`.
 import {
   PROVIDER_DISPLAY_NAMES,
   type ProviderDriverKind,

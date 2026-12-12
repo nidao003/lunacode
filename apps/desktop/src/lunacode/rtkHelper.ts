@@ -1,11 +1,11 @@
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reads user PATH / ~/.claude/settings.json and runs explicit user-triggered rtk CLI commands.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Reads user PATH / ~/.claude/settings.json and runs explicit user-triggered rtk CLI commands.
 import * as NodeChildProcess from "node:child_process";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Checks executable permission on rtk binary.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Checks executable permission on rtk binary.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Reads ~/.claude/settings.json without Effect FileSystem layer.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Reads ~/.claude/settings.json without Effect FileSystem layer.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Pure synchronous PATH/candidate resolution helper used in unit tests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pure synchronous PATH/candidate resolution helper used in unit tests.
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 

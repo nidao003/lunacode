@@ -699,7 +699,22 @@ it.live(
         const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
           { name: "disc-real-launch" },
           layerRegistry,
-          { databaseLayer: layerDatabase, runEffectWorker: true },
+          {
+            databaseLayer: layerDatabase,
+            runEffectWorker: true,
+            settings: {
+              providerInstances: {
+                [claudeInstanceId]: {
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  enabled: true,
+                },
+                [glmInstanceId]: {
+                  driver: ProviderDriverKind.make("acpRegistry"),
+                  enabled: true,
+                },
+              },
+            },
+          },
         );
         const layerServerSettings = ServerSettings.layerTest({
           ...DEFAULT_SERVER_SETTINGS,
@@ -745,6 +760,7 @@ it.live(
         const layerProjectService = Layer.succeed(ProjectService.ProjectService, {
           create: () => Effect.die("unused"),
           bootstrap: () => Effect.die("unused"),
+          finishClone: () => Effect.die("unused"),
           update: () => Effect.die("unused"),
           delete: () => Effect.die("unused"),
           listPage: () => Effect.die("unused"),
@@ -798,11 +814,12 @@ it.live(
               ),
               NodeServices.layer,
               IdAllocator.layer,
-            ),
+            ).pipe(Layer.provideMerge(NodeCrypto.layer)),
           ),
         );
         const testLayer = Layer.mergeAll(
           ServerConfig.layerTest(dir, { prefix: "luna-disc-default-runner-" }),
+          NodeCrypto.layer,
           layerLaunch,
           layerThreadManagement,
           layerProjectService,

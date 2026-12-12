@@ -21,6 +21,8 @@
 
 > **Fork 声明：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）是基于 T3 Tools Inc. 开源项目 [**T3 Code**](https://github.com/pingdotgg/t3code)（MIT 协议）的独立分支。`main` 分支仅作为上游 `upstream/main` 的只读镜像；所有二开定制均位于 [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) 分支，并与官方 `~/.t3/userdata` 保持双向兼容。
 
+> **当前版本：** **LunaCode 1.3.0**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.0.md)。
+
 LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面端）**、**Web** 与 **Mobile（iOS / Android）** 一致的控制界面。支持 Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx、Kimi Code 及所有兼容 [ACP](./docs/user/providers-acp.md) 的 Agent，完全使用你自己的官方订阅与凭据。
 
 ---
@@ -44,7 +46,7 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | **多账号与订阅合规**     | 配额聚合展示                                        | 严格遵守官方 ToS（零流量劫持/零私钥抓取/零自动轮询号池），提供手动隔离多账号向导、分账号配额拆解与订阅档位徽章、Kimi Code 合规配额读取、Antigravity 手动刷新与 `CgBI`/媒体坏图防毒与自动会话重建                                                                            |
 | **更新渠道与多平台发布** | `pingdotgg/t3code` Releases                         | 切换至 `nidao003/lunacode` GitHub Releases，并由 GitHub Actions 自动产出全端安装包及 `linux/amd64` / `linux/arm64` 多架构 Docker Hub 镜像                                                                                                                                   |
 
-### 已实现二开能力详述（`LUNA-001`–`LUNA-034`，已同步上游 `v0.1.15`）
+### 已实现二开能力详述（`LUNA-001`–`LUNA-034`，已同步上游 `v0.1.16`）
 
 完整清单与冲突策略见 [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) 及 [LunaCode 完整指南](./docs/lunacode.zh-CN.md)：
 
@@ -115,18 +117,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. 打包并导出 linux/amd64 离线镜像包，方便上传到无公网/国内加速不便的服务器
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:1.2.0 \
-  --export-tar ./lunacode-connect-1.2.0-linux-amd64.tar.gz
+  --tag lunacode-connect:1.3.0 \
+  --export-tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
 
 # 在目标服务器导入并启动：
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.2.0-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
 
 # C. 本地跨架构编译（amd64 + arm64）并推送到你自己的 Docker Hub
 docker login -u <你的DockerHub用户名>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <你的DockerHub用户名>/lunacode-connect:latest \
-  --tag <你的DockerHub用户名>/lunacode-connect:1.2.0 \
+  --tag <你的DockerHub用户名>/lunacode-connect:1.3.0 \
   --push
 ```
 

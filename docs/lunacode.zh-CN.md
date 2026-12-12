@@ -4,6 +4,8 @@
   <a href="./lunacode.md">English</a> · <strong>简体中文</strong>
 </p>
 
+- **当前版本：** [LunaCode 1.3.0 中英文更新说明](./releases/v1.3.0.md)，已合并上游 T3 Code v0.1.16。
+
 > **上游来源：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）基于 T3 Tools Inc. 开源项目 [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code)（MIT 协议）进行二开增强。
 
 LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、远程控制架构与 `~/.t3/userdata` 数据库兼容性，并重点增加了**默认零遥测隐私保护**、**全自建 Docker 一体化后端与 `"t3_relay"` 隧道（`nidao008/lunacode-connect`）**、**全端运行时后台地址配置卡片**、**官方合规多账号配额拆解**、**跨端上下文/缓存状态条与透视面板**、**显性授权确认卡与全仓库只读 Git 历史**、**局域网 `.local` mDNS 配对**、**Antigravity 坏图与会话自动恢复**以及**声明式 `*.flow.json` 可视化工作流工作室**能力。
@@ -57,7 +59,7 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
 - **上下文与缓存状态条 / 透视面板 / 均速徽章（`LUNA-003`, `LUNA-004`）：**
   - 纯本地 usage 数据零额外 Token 开销，实时显示上下文占比、提醒阈值、缓存命中率、TTL 倒计时与回复速度（`tok/s`），点击弹出详细透视面板（容量构成、缓存归因、折算 API 费用、轮次统计）。
 - **结构化 `/compact`、自动压缩与确定性接力（`LUNA-005`, `LUNA-032`）：**
-  - 结构化压缩模板默认关闭（按需开启）；支持声明 `/compact` 的多 Provider 在 Turn 边界按「占比 % + 绝对上限 K tokens」双阈值自动触发原生压缩（全局默认 + 按 CLI 驱动独立覆盖），并配备最小有效降幅校验、连续次数熔断与 0 Token 确定性结构化新窗接力。
+  - 结构化压缩模板默认关闭（按需开启）；支持声明 `/compact` 的多 Provider 在 Turn 边界按「占比 % + 绝对上限 K tokens」双阈值自动触发原生压缩（全局默认 + 按 CLI 驱动独立覆盖），并配备最小有效降幅校验、连续次数熔断与 0 Token 确定性结构化新窗接力。这是 LunaCode 唯一启用的自动压缩机制，上游后台预复制与空闲压缩 worker 均保持休眠。
 - **授权确认单卡收敛与全仓库只读 Git 历史（`LUNA-018`, `LUNA-016`）：**
   - 恢复输入框顶部醒目的单卡授权确认栏并中文化常见审批选项，避免时间线与输入框双卡重叠。
   - 在 Web Diff 面板与移动端 Git 概览弹窗新增仓库级提交历史分页浏览与提交详情查看（仅只读查询）。

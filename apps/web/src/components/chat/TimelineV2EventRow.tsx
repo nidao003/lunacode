@@ -12,7 +12,8 @@ import { memo, use, useState } from "react";
 import { ChevronDownIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
-import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
+import { EnvironmentSubagentAvatar, V2LifecycleRow } from "./V2LifecycleRow";
+import { AgentElapsed } from "./AgentElapsed";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
@@ -78,7 +79,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       />
     );
   }
-  return (
+  const lifecycleRow = (
     <V2LifecycleRow
       environmentId={ctx.activeThreadEnvironmentId}
       item={item}
@@ -89,6 +90,11 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         retryRunId === null ? undefined : () => ctx.onRetryWorkspacePreparation?.(retryRunId)
       }
     />
+  );
+  return item.type === "run_interrupt_result" ? (
+    <WorkLogBlock continues={row.continuesWorkLog}>{lifecycleRow}</WorkLogBlock>
+  ) : (
+    lifecycleRow
   );
 }
 
@@ -225,7 +231,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
             <LunaDelegationMiniProgress agents={agents} />
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            <SubagentElapsed agent={subagentGroupTiming(agents)} />
+            <AgentElapsed agent={subagentGroupTiming(agents)} />
           </span>
           <ChevronDownIcon
             aria-hidden
