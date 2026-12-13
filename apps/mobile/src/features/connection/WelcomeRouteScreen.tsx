@@ -1,4 +1,7 @@
-import { useAuth } from "@clerk/expo";
+import {
+  LUNACODE_BRAND_NAME,
+  LUNACODE_CONNECT_NAME,
+} from "@t3tools/client-runtime/lunacode/brand-display";
 import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
@@ -12,15 +15,16 @@ import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { WelcomeIntro } from "../../components/ui/WelcomeIntro";
 import { resetRootStack } from "../../lib/root-stack-reset";
 import { environmentCatalog } from "../../connection/catalog";
+import { useMobileCloudAuth } from "../../lunacode/cloudAuth";
 
 export function WelcomeRouteScreen() {
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const signIn = gt`Sign in to ${{ product: "T3 Connect" }}`;
+  const signIn = gt`Sign in to ${{ product: LUNACODE_CONNECT_NAME }}`;
   const pair = gt`Connect locally instead`;
   const focused = useIsFocused();
-  const { isSignedIn } = useAuth({ treatPendingAsSignedOut: false });
+  const { isSignedIn } = useMobileCloudAuth({ treatPendingAsSignedOut: false });
   const paired = useAtomValue(
     environmentCatalog.catalogValueAtom,
     (catalog) => catalog.entries.size > 0,
@@ -69,7 +73,7 @@ export function WelcomeRouteScreen() {
             className="text-center font-t3-bold text-white"
             style={{ fontSize: 32, lineHeight: 39, letterSpacing: -1.25 }}
           >
-            {gt`Welcome to ${{ product: "T3 Code" }}`}
+            {gt`Welcome to ${{ product: LUNACODE_BRAND_NAME }}`}
           </Text>
           <Text
             className="mt-3 max-w-[246px] text-center"

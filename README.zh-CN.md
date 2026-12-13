@@ -21,7 +21,7 @@
 
 > **Fork 声明：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）是基于 T3 Tools Inc. 开源项目 [**T3 Code**](https://github.com/pingdotgg/t3code)（MIT 协议）的独立分支。`main` 分支仅作为上游 `upstream/main` 的只读镜像；所有二开定制均位于 [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) 分支，并与官方 `~/.t3/userdata` 保持双向兼容。
 
-> **当前版本：** **LunaCode 1.3.0**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.0.md)。
+> **当前版本：** **LunaCode 1.3.1**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.1.md)。
 
 LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面端）**、**Web** 与 **Mobile（iOS / Android）** 一致的控制界面。支持 Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx、Kimi Code 及所有兼容 [ACP](./docs/user/providers-acp.md) 的 Agent，完全使用你自己的官方订阅与凭据。
 
@@ -117,18 +117,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. 打包并导出 linux/amd64 离线镜像包，方便上传到无公网/国内加速不便的服务器
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:1.3.0 \
-  --export-tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
+  --tag lunacode-connect:1.3.1 \
+  --export-tar ./lunacode-connect-1.3.1-linux-amd64.tar.gz
 
 # 在目标服务器导入并启动：
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.0-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.1-linux-amd64.tar.gz
 
 # C. 本地跨架构编译（amd64 + arm64）并推送到你自己的 Docker Hub
 docker login -u <你的DockerHub用户名>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <你的DockerHub用户名>/lunacode-connect:latest \
-  --tag <你的DockerHub用户名>/lunacode-connect:1.3.0 \
+  --tag <你的DockerHub用户名>/lunacode-connect:1.3.1 \
   --push
 ```
 

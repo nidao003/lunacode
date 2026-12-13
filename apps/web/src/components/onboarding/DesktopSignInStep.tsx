@@ -7,7 +7,7 @@ import { T, useGT } from "gt-react";
 import { FingerprintPatternIcon, MailIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
-import { hasCloudPublicConfig } from "../../cloud/publicConfig";
+import { resolveCloudAuthMode } from "../../cloud/publicConfig";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, useClientSettingsHydrationStatus } from "../../hooks/useSettings";
@@ -94,7 +94,7 @@ export function DesktopSignInStep({
   if (
     !enabled ||
     !isElectron ||
-    !hasCloudPublicConfig() ||
+    resolveCloudAuthMode() !== "clerk" ||
     !hydrated ||
     onboardingDone ||
     connectDenied ||
