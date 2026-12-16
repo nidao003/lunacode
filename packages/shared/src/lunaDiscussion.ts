@@ -263,6 +263,56 @@ function resolveTranscriptAliasMap(
     : null;
 }
 
+export function selectDeltaTurnsForMember(input: {
+  readonly turns: readonly LunaDiscussionTurn[];
+  readonly lastSeenTurnId?: string | undefined;
+  readonly currentMemberId: string;
+  readonly fallbackLimit: number;
+}): readonly LunaDiscussionTurn[] {
+  let slice: readonly LunaDiscussionTurn[];
+  if (input.lastSeenTurnId !== undefined) {
+    const idx = input.turns.findIndex((t) => t.id === input.lastSeenTurnId);
+    slice = idx >= 0 ? input.turns.slice(idx + 1) : input.turns.slice(-input.fallbackLimit);
+  } else {
+    slice = input.turns.slice(-input.fallbackLimit);
+  }
+  // Never echo a member's own previous replies back into its own persistent thread.
+  return slice.filter(
+    (turn) => !(turn.role === "member" && turn.memberId === input.currentMemberId),
+  );
+}
+
+function buildTranscriptSection(input: {
+  readonly discussion: LunaDiscussion;
+  readonly member: Pick<LunaDiscussionMember, "id" | "lastSeenTurnId">;
+  readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
+  readonly fallbackLimit: number;
+  readonly fullHeading: string;
+}): { readonly section: string; readonly turnsShown: readonly LunaDiscussionTurn[] } {
+  const aliasMap = resolveTranscriptAliasMap(input.discussion);
+  if (!input.isFirstTurnForMember) {
+    const deltaTurns = selectDeltaTurnsForMember({
+      turns: input.discussion.turns,
+      lastSeenTurnId: input.lastSeenTurnId ?? input.member.lastSeenTurnId,
+      currentMemberId: input.member.id,
+      fallbackLimit: input.fallbackLimit,
+    });
+    if (deltaTurns.length === 0) {
+      return { section: "", turnsShown: [] };
+    }
+    return {
+      section: `\n\n## 自你上次发言以来的新增讨论\n${formatTurnsTranscript(deltaTurns, input.fallbackLimit, aliasMap)}`,
+      turnsShown: deltaTurns.slice(-input.fallbackLimit),
+    };
+  }
+  const slice = input.discussion.turns.slice(-input.fallbackLimit);
+  return {
+    section: `\n\n${input.fullHeading}\n${formatTurnsTranscript(input.discussion.turns, input.fallbackLimit, aliasMap)}`,
+    turnsShown: slice,
+  };
+}
+
 function buildMemberSystemContext(input: {
   readonly discussion: Pick<
     LunaDiscussion,
@@ -299,20 +349,30 @@ export function buildRoundtablePrompt(input: {
   readonly discussion: LunaDiscussion;
   readonly member: LunaDiscussionMember;
   readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
   readonly userInterjection?: string | undefined;
 }): string {
   const header = input.isFirstTurnForMember
     ? buildMemberSystemContext({ discussion: input.discussion, member: input.member })
     : `## 第 ${input.discussion.round}/${input.discussion.maxRounds} 轮圆桌讨论继续`;
-  const transcript = formatTurnsTranscript(
-    input.discussion.turns,
-    16,
-    resolveTranscriptAliasMap(input.discussion),
-  );
-  const extra = input.userInterjection?.trim()
-    ? `\n\n## 发起人刚补充的指令/提问\n${input.userInterjection.trim()}`
-    : "";
-  return `${header}\n\n## 当前为止的发言记录\n${transcript}${extra}\n\n请以【${input.member.label}】的视角发表本轮见解：回应相关同伴的关键观点（同意、补充或反对），指出遗漏之处并提出可执行建议。`;
+  const { section, turnsShown } = buildTranscriptSection({
+    discussion: input.discussion,
+    member: input.member,
+    isFirstTurnForMember: input.isFirstTurnForMember,
+    lastSeenTurnId: input.lastSeenTurnId,
+    fallbackLimit: 16,
+    fullHeading: "## 当前为止的发言记录",
+  });
+  const trimmedInterjection = input.userInterjection?.trim();
+  const interjectionAlreadyShown =
+    trimmedInterjection !== undefined &&
+    trimmedInterjection.length > 0 &&
+    turnsShown.some((turn) => turn.role === "user" && turn.content.trim() === trimmedInterjection);
+  const extra =
+    trimmedInterjection && !interjectionAlreadyShown
+      ? `\n\n## 发起人刚补充的指令/提问\n${trimmedInterjection}`
+      : "";
+  return `${header}${section}${extra}\n\n请以【${input.member.label}】的视角发表本轮见解：回应相关同伴的关键观点（同意、补充或反对），指出遗漏之处并提出可执行建议。`;
 }
 
 export function buildReviewInspectPrompt(input: {
@@ -330,32 +390,40 @@ export function buildReviewRoundPrompt(input: {
   readonly discussion: LunaDiscussion;
   readonly member: LunaDiscussionMember;
   readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
 }): string {
   const header = input.isFirstTurnForMember
     ? buildMemberSystemContext({ discussion: input.discussion, member: input.member })
     : `## 代码审查交叉复核（第 ${input.discussion.round} 轮）`;
-  const transcript = formatTurnsTranscript(
-    input.discussion.turns,
-    16,
-    resolveTranscriptAliasMap(input.discussion),
-  );
-  return `${header}\n\n## 已有审查意见\n${transcript}\n\n请核查其他审查员提出的质疑是否成立、是否存在误报或遗漏，收敛最终待改项列表。`;
+  const { section } = buildTranscriptSection({
+    discussion: input.discussion,
+    member: input.member,
+    isFirstTurnForMember: input.isFirstTurnForMember,
+    lastSeenTurnId: input.lastSeenTurnId,
+    fallbackLimit: 16,
+    fullHeading: "## 已有审查意见",
+  });
+  return `${header}${section}\n\n请核查其他审查员提出的质疑是否成立、是否存在误报或遗漏，收敛最终待改项列表。`;
 }
 
 function buildReviewVerdictPrompt(input: {
   readonly discussion: LunaDiscussion;
   readonly leadMember: LunaDiscussionMember;
   readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
 }): string {
   const header = input.isFirstTurnForMember
     ? buildMemberSystemContext({ discussion: input.discussion, member: input.leadMember })
     : "## 代码审查：最终裁决汇总";
-  const transcript = formatTurnsTranscript(
-    input.discussion.turns,
-    24,
-    resolveTranscriptAliasMap(input.discussion),
-  );
-  return `${header}\n\n## 完整审查记录\n${transcript}\n\n请汇总所有审查结论：\n1. 在首行明确标注结论状态：\`VERDICT: PASS\`、\`VERDICT: NEEDS_CHANGES\` 或 \`VERDICT: BLOCKED\`\n2. 列出必须修复项（blocker）与可选优化项\n3. 给出简洁清晰的下一步验收/修改建议。`;
+  const { section } = buildTranscriptSection({
+    discussion: input.discussion,
+    member: input.leadMember,
+    isFirstTurnForMember: input.isFirstTurnForMember,
+    lastSeenTurnId: input.lastSeenTurnId,
+    fallbackLimit: 24,
+    fullHeading: "## 完整审查记录",
+  });
+  return `${header}${section}\n\n请汇总所有审查结论：\n1. 在首行明确标注结论状态：\`VERDICT: PASS\`、\`VERDICT: NEEDS_CHANGES\` 或 \`VERDICT: BLOCKED\`\n2. 列出必须修复项（blocker）与可选优化项\n3. 给出简洁清晰的下一步验收/修改建议。`;
 }
 
 export function extractReviewVerdict(text: string): "PASS" | "NEEDS_CHANGES" | "BLOCKED" | null {
@@ -435,28 +503,34 @@ function buildResearchSynthesizePrompt(input: {
   readonly discussion: LunaDiscussion;
   readonly leadMember: LunaDiscussionMember;
   readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
 }): string {
   const header = input.isFirstTurnForMember
     ? buildMemberSystemContext({ discussion: input.discussion, member: input.leadMember })
     : "## 并行调研：综合结论生成";
-  const transcript = formatTurnsTranscript(
-    input.discussion.turns,
-    24,
-    resolveTranscriptAliasMap(input.discussion),
-  );
-  return `${header}\n\n## 各成员调研发现\n${transcript}\n\n请汇总形成最终结构化调研结论：核心发现、方案对比/推荐选型、落地注意事项与后续待办。`;
+  const { section } = buildTranscriptSection({
+    discussion: input.discussion,
+    member: input.leadMember,
+    isFirstTurnForMember: input.isFirstTurnForMember,
+    lastSeenTurnId: input.lastSeenTurnId,
+    fallbackLimit: 24,
+    fullHeading: "## 各成员调研发现",
+  });
+  return `${header}${section}\n\n请汇总形成最终结构化调研结论：核心发现、方案对比/推荐选型、落地注意事项与后续待办。`;
 }
 
 export function buildConclusionPrompt(input: {
   readonly discussion: LunaDiscussion;
   readonly synthesizer: LunaDiscussionMember;
   readonly isFirstTurnForMember: boolean;
+  readonly lastSeenTurnId?: string | undefined;
 }): string {
   if (input.discussion.format === "review") {
     return buildReviewVerdictPrompt({
       discussion: input.discussion,
       leadMember: input.synthesizer,
       isFirstTurnForMember: input.isFirstTurnForMember,
+      lastSeenTurnId: input.lastSeenTurnId,
     });
   }
   if (input.discussion.format === "research") {
@@ -464,17 +538,21 @@ export function buildConclusionPrompt(input: {
       discussion: input.discussion,
       leadMember: input.synthesizer,
       isFirstTurnForMember: input.isFirstTurnForMember,
+      lastSeenTurnId: input.lastSeenTurnId,
     });
   }
   const header = input.isFirstTurnForMember
     ? buildMemberSystemContext({ discussion: input.discussion, member: input.synthesizer })
     : "## 圆桌讨论：生成最终结论";
-  const transcript = formatTurnsTranscript(
-    input.discussion.turns,
-    24,
-    resolveTranscriptAliasMap(input.discussion),
-  );
-  return `${header}\n\n## 完整讨论记录\n${transcript}\n\n请汇总所有成员观点，输出清晰可执行的最终结论（包含：达成共识、遗留分歧、推荐下一步行动清单）。`;
+  const { section } = buildTranscriptSection({
+    discussion: input.discussion,
+    member: input.synthesizer,
+    isFirstTurnForMember: input.isFirstTurnForMember,
+    lastSeenTurnId: input.lastSeenTurnId,
+    fallbackLimit: 24,
+    fullHeading: "## 完整讨论记录",
+  });
+  return `${header}${section}\n\n请汇总所有成员观点，输出清晰可执行的最终结论（包含：达成共识、遗留分歧、推荐下一步行动清单）。`;
 }
 
 export type DiscussionNextAction =

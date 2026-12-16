@@ -25,7 +25,15 @@ if (argv.includes("--dangerously-skip-permissions")) {
 if (!argv.includes("--disable-slash-commands")) {
   fail("text generation must disable skills", 8);
 }
-if (!argv.includes("--strict-mcp-config")) {
+if (process.env.T3_FAKE_CLAUDE_REJECTS_STRICT_MCP_CONFIG === "1") {
+  if (argv.includes("--strict-mcp-config")) {
+    fail("You cannot use --strict-mcp-config with enterprise managed-mcp.json", 1);
+  }
+  const disallowedIndex = argv.indexOf("--disallowedTools");
+  if (disallowedIndex === -1 || !(argv[disallowedIndex + 1] ?? "").includes("mcp__*")) {
+    fail("strict-mcp-config fallback must disallow mcp__* tools", 17);
+  }
+} else if (!argv.includes("--strict-mcp-config")) {
   fail("text generation must not load configured MCP servers", 9);
 }
 if (process.env.T3_FAKE_CLAUDE_REJECTS_NO_SESSION_PERSISTENCE === "1") {

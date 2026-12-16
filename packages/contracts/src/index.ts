@@ -76,6 +76,7 @@ export * from "./lunaAgents.ts";
 export * from "./lunaAutoCompaction.ts";
 export * from "./lunaDiscussions.ts";
 export * from "./lunaTasks.ts";
+export * from "./lunaTokenPolicy.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./rpc.ts";

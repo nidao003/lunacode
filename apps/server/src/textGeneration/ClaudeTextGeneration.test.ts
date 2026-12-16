@@ -62,6 +62,7 @@ function withFakeClaudeEnv<A, E, R>(
   input: {
     output: string;
     rejectsNoSessionPersistence?: boolean;
+    rejectsStrictMcpConfig?: boolean;
     lifecyclePort?: number;
     exitCode?: number;
     stderr?: string;
@@ -90,6 +91,7 @@ function withFakeClaudeEnv<A, E, R>(
       T3_FAKE_CLAUDE_REJECTS_NO_SESSION_PERSISTENCE: input.rejectsNoSessionPersistence
         ? "1"
         : undefined,
+      T3_FAKE_CLAUDE_REJECTS_STRICT_MCP_CONFIG: input.rejectsStrictMcpConfig ? "1" : undefined,
       T3_FAKE_CLAUDE_EXIT_CODE: input.exitCode === undefined ? undefined : String(input.exitCode),
       T3_FAKE_CLAUDE_STDERR: input.stderr,
       T3_FAKE_CLAUDE_EXPECTED_TOOLS: input.expectedTools,
@@ -274,7 +276,7 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
             yield* fs.writeFile(imagePath, Buffer.from("hello"));
             const generate = textGeneration.generateBranchName({
               cwd: process.cwd(),
-              message: "fix this",
+              message: "",
               attachments: [
                 {
                   type: "image",
@@ -335,32 +337,106 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
   );
 
   it.effect("passes --settings from the instance launch args to Claude text generation", () =>
-    withFakeClaudeEnv(
-      {
-        output: JSON.stringify({
-          structured_output: {
-            title: "Use instance settings",
-          },
-        }),
-        argsMustContain: `"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"}`,
-        claudeConfig: {
-          launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"}}'`,
-        },
-      },
-      (textGeneration) =>
-        Effect.gen(function* () {
-          const generated = yield* textGeneration.generateThreadTitle({
-            cwd: process.cwd(),
-            message: "thread title",
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("claudeAgent"),
-              model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-launch-settings-" });
+      const settingsLog = path.join(root, "settings.json");
+      yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({
+            structured_output: {
+              title: "Use instance settings",
             },
-          });
+          }),
+          argsMustNotContain: "vertex-project-a",
+          settingsLog,
+          claudeConfig: {
+            launchArgs: `--settings '{"env":{"ANTHROPIC_VERTEX_PROJECT_ID":"vertex-project-a"}}'`,
+          },
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "thread title",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            });
 
-          expect(generated.title).toBe(sanitizeThreadTitle("Use instance settings"));
-        }),
-    ),
+            expect(generated.title).toBe(sanitizeThreadTitle("Use instance settings"));
+          }),
+      );
+      expect(JSON.parse(yield* fs.readFileString(settingsLog))).toMatchObject({
+        env: { ANTHROPIC_VERTEX_PROJECT_ID: "vertex-project-a" },
+        disableAllHooks: true,
+        alwaysThinkingEnabled: false,
+      });
+    }),
+  );
+
+  it.effect(
+    "preserves user settings auth/env and apiKeyHelper via temp --settings file on non-investigate runs",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-user-env-" });
+        const home = path.join(root, "home");
+        yield* fs.makeDirectory(home);
+        yield* fs.writeFileString(
+          path.join(home, "settings.json"),
+          JSON.stringify({
+            env: {
+              ANTHROPIC_BASE_URL: "https://proxy.example.internal",
+              ANTHROPIC_AUTH_TOKEN: "secret-auth-token",
+            },
+            apiKeyHelper: "/usr/local/bin/fetch-key.sh",
+            permissions: {
+              allow: ["Bash(rm:*)"],
+              deny: ["Read(./.env*)"],
+            },
+          }),
+        );
+        const settingsLog = path.join(root, "settings.json");
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({
+              structured_output: {
+                title: "Proxy Endpoint Thread Title",
+              },
+            }),
+            argsMustContain: "--setting-sources  --disable-slash-commands",
+            argsMustNotContain: "secret-auth-token",
+            settingsLog,
+            claudeConfig: { homePath: home },
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const generated = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Summarize auth failure logs",
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent"),
+                  model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                },
+              });
+              expect(generated.title).toBe("Proxy Endpoint Thread Title");
+            }),
+        );
+        expect(JSON.parse(yield* fs.readFileString(settingsLog))).toEqual({
+          env: {
+            ANTHROPIC_BASE_URL: "https://proxy.example.internal",
+            ANTHROPIC_AUTH_TOKEN: "secret-auth-token",
+          },
+          apiKeyHelper: "/usr/local/bin/fetch-key.sh",
+          permissions: { deny: ["Read(./.env*)"] },
+          disableAllHooks: true,
+          alwaysThinkingEnabled: false,
+        });
+      }),
   );
 
   it.effect.each([{ previousTitle: undefined, label: "generating" }])(
@@ -423,5 +499,137 @@ it.layer(layerClaudeTextGenerationTest)("ClaudeTextGeneration", (it) => {
         expect(error.detail).toBe(`Claude CLI command failed: ${expected}`);
       }),
     ),
+  );
+
+  it.effect(
+    "isolates lightweight title and branch CLI calls with minimal system prompt, low effort, and disabled thinking",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const logDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-claude-iso-" });
+        const titleSettingsLog = path.join(logDir, "title-settings.json");
+        const branchSettingsLog = path.join(logDir, "branch-settings.json");
+
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: { title: "Isolated Title" } }),
+            cwdMustNotBe: process.cwd(),
+            argsMustContain:
+              "--effort low --system-prompt You are a concise metadata generator. Output only valid JSON matching the schema.",
+            settingsLog: titleSettingsLog,
+          },
+          (textGeneration) =>
+            textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Fix auth token refresh",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+                [
+                  { id: "effort", value: "high" },
+                  { id: "thinking", value: true },
+                ],
+              ),
+            }),
+        );
+        expect(JSON.parse(yield* fs.readFileString(titleSettingsLog))).toMatchObject({
+          disableAllHooks: true,
+          alwaysThinkingEnabled: false,
+        });
+
+        yield* withFakeClaudeEnv(
+          {
+            output: JSON.stringify({ structured_output: { branch: "fix/auth-token" } }),
+            cwdMustNotBe: process.cwd(),
+            argsMustContain:
+              "--effort low --system-prompt You are a concise metadata generator. Output only valid JSON matching the schema.",
+            settingsLog: branchSettingsLog,
+          },
+          (textGeneration) =>
+            textGeneration.generateBranchName({
+              cwd: process.cwd(),
+              message: "Fix auth token refresh",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("claudeAgent"),
+                SYNTHETIC_CLAUDE_CAPABLE_MODEL,
+                [
+                  { id: "effort", value: "high" },
+                  { id: "thinking", value: true },
+                ],
+              ),
+            }),
+        );
+        expect(JSON.parse(yield* fs.readFileString(branchSettingsLog))).toMatchObject({
+          disableAllHooks: true,
+          alwaysThinkingEnabled: false,
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("strips image attachments from title and branch naming when text is present", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      return yield* withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { title: "Text Only Naming" } }),
+          stdinMustNotContain: '"type":"image"',
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+            const attachmentId = "thread-1-claude-strip-image";
+            const imagePath = path.join(attachmentsDir, `${attachmentId}.png`);
+            yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+            yield* fs.writeFile(imagePath, Buffer.from("hello"));
+            const result = yield* textGeneration
+              .generateThreadTitle({
+                cwd: process.cwd(),
+                message: "[Image #1] Fix login button",
+                attachments: [
+                  {
+                    type: "image",
+                    id: attachmentId,
+                    name: "screen.png",
+                    mimeType: "image/png",
+                    sizeBytes: 5,
+                  },
+                ],
+                modelSelection: {
+                  instanceId: ProviderInstanceId.make("claudeAgent"),
+                  model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+                },
+              })
+              .pipe(Effect.ensuring(fs.remove(imagePath).pipe(Effect.ignore)));
+            expect(result.title).toBe("Text Only Naming");
+          }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "falls back once to --disallowedTools mcp__* when enterprise policy rejects --strict-mcp-config",
+    () =>
+      withFakeClaudeEnv(
+        {
+          output: JSON.stringify({ structured_output: { title: "Enterprise Fallback Title" } }),
+          rejectsStrictMcpConfig: true,
+          argsMustContain: "--disallowedTools mcp__*",
+          argsMustNotContain: "--strict-mcp-config",
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const result = yield* textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Name this enterprise thread",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: SYNTHETIC_CLAUDE_STANDARD_MODEL,
+              },
+            });
+            expect(result.title).toBe("Enterprise Fallback Title");
+          }),
+      ),
   );
 });

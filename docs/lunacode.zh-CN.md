@@ -4,7 +4,7 @@
   <a href="./lunacode.md">English</a> · <strong>简体中文</strong>
 </p>
 
-- **当前版本：** [LunaCode 1.3.0 中英文更新说明](./releases/v1.3.0.md)，已合并上游 T3 Code v0.1.16。
+- **当前版本：** [LunaCode 1.3.2 中英文更新说明](./releases/v1.3.2.md)，已合并上游 T3 Code v0.1.16。
 
 > **上游来源：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）基于 T3 Tools Inc. 开源项目 [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code)（MIT 协议）进行二开增强。
 
@@ -74,7 +74,11 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
 - **跨端协作工作台、用量洞察与细节打磨（`LUNA-022`–`LUNA-034`）：**
   - **配额守卫、Antumi 交互与融合版 Subagents 面板（`LUNA-022`–`LUNA-024`）：** 基于本地缓存配额阻断向耗尽实例委派；新增发送方式切换卡、工作轨与委派扇出拓扑图，并将时间线定位、一键追问与快捷委派融合进上游 `ThreadSubagentsPanel` 独立 Tab。
   - **总览 / 智能体小队 / 看板 / 只读群聊（`LUNA-025`, `LUNA-026`, `LUNA-028`, `LUNA-029`）：** 提供 `/overview` 总览中心、`<stateDir>/lunacode/` 静态 `.md` 角色档案与团队小队（`/agents`）、带依赖守卫与重做历史的 `/tasks` 看板，以及严格只读的 `/discussions` 多智能体群聊（零改动 `statev2.sqlite`）。
-  - **用量洞察、筛选拆解与系统兼容修复（`LUNA-027`, `LUNA-030`, `LUNA-031`, `LUNA-033`, `LUNA-034`）：** 双 Donut、53 周三态热力图、分 Provider Bento 视图与按账号/项目工作区筛选及项目消耗分布（`LUNA-027`, `LUNA-034`）；运行中与 Steer 权限模式实时热更新（`LUNA-031`）；Windows JetBrains `*64.exe` 直启修复（`LUNA-030`）；Windows 11 WCO 标题栏边距与全站已开启模型提供方分组筛选（`LUNA-033`）。
+  - **用量洞察、筛选拆解与系统兼容修复（`LUNA-027`, `LUNA-030`, `LUNA-031`, `LUNA-033`, `LUNA-034`）：** 双 Donut、53 周三态热力图、分 Provider Bento 视图与按账号/项目工作区筛选及项目消耗分布（`LUNA-027`, `LUNA-034`）；运行中与 Steer 权限模式实时热更新（`LUNA-031`）；Windows JetBrains 原生 `*64.exe` 直启修复（`LUNA-030`）；Windows 11 WCO 标题栏边距与全站已开启模型提供方分组筛选（`LUNA-033`）。
+- **端到端 Token 成本治理闭环（`LUNA-035`–`LUNA-039`）：**
+  - **ToolSearch、5m 缓存锁与轻量隔离（`LUNA-035`）：** 强制 Claude 启用 `ENABLE_TOOL_SEARCH=true`（`auto:5`）并锁定委派子进程/群聊 `5m` Prompt Cache TTL；辅助 `ClaudeTextGeneration` 在隔离主环境的同时保留用户 `env`/鉴权配置并剥离 Hooks/权限弹窗/轻量思考。
+  - **零 LLM 默认命名、增量群聊与按需裁剪（`LUNA-036`–`LUNA-038`）：** 默认关闭后台提示词建议并与 `ServerSettings` 双向同步，自动命名默认走零 LLM 确定性策略；`/discussions` 启用增量 Delta 传送与显式游标防漏读；按能力/层级裁剪 MCP `tools/list` 与精简子进程指令，并将 Copilot ACP 与可选 Codex 切至缓存友好的代理暴露。
+  - **独立治理中心、费用透视与防空等守卫（`LUNA-039`）：** 在 `<stateDir>/lunacode/token-policy.json` 独立维护三档预设（`eco`/`balanced`/`upstream`）与分操作轻量模型矩阵，在全端只读弹窗呈现 `5m`/`1h` 写入缓存与成本估算，并为 `t3_thread_launch` / `t3_thread_wait` 补充 `wakeOnComplete` 事件唤醒与防空等退避警告。
 
 ---
 

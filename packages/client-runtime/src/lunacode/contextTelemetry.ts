@@ -1,5 +1,6 @@
 import type {
   LunaAutoCompactionThreadState,
+  LunaTokenPolicySettings,
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2Run,
@@ -75,6 +76,22 @@ export interface LunaContextTelemetry {
   readonly recentTurns: ReadonlyArray<LunaContextTurnSummary>;
   readonly speedByRunId: ReadonlyMap<RunId, number>;
   readonly compositionBreakdown: ReadonlyArray<LunaCompositionSegment>;
+  readonly cacheDiagnostics?: {
+    readonly totalCacheCreationTokens: number;
+    readonly cacheCreation5mTokens: number;
+    readonly cacheCreation1hTokens: number;
+    readonly lastTurnCacheCreation5mTokens: number;
+    readonly lastTurnCacheCreation1hTokens: number;
+    readonly lowHitRateWarning: boolean;
+    readonly subagent1hWriteWarning: boolean;
+    readonly estimatedCacheSavingsUsd: number;
+  };
+  readonly prefixExposure?: {
+    readonly prefixIncludedTokens: number;
+    readonly deferredUnbilledEstimateTokens: number;
+    readonly deferredModeActive: boolean;
+    readonly deferredModeLabel: string;
+  };
 }
 
 export interface DeriveLunaContextTelemetryInput {
@@ -112,6 +129,9 @@ export interface DeriveLunaContextTelemetryInput {
   readonly liveUsage: OrchestrationV2ProviderTurnTokenUsage | null;
   readonly model: string | null;
   readonly activeProviderThreadId: string | null | undefined;
+  readonly isSubagentThread?: boolean;
+  readonly providerDriver?: string | null;
+  readonly tokenPolicy?: LunaTokenPolicySettings | null;
 }
 
 interface ModelPriceSpec {
@@ -127,7 +147,12 @@ const MODEL_PRICE_TABLE: ReadonlyArray<ModelPriceSpec> = [
     label: "Claude Opus 4.x",
     match: (m) =>
       m.includes("opus") &&
-      (m.includes("4-5") || m.includes("4.5") || m.includes("4-6") || m.includes("4.6")),
+      (m.includes("4-5") ||
+        m.includes("4.5") ||
+        m.includes("4-6") ||
+        m.includes("4.6") ||
+        m.includes("4-7") ||
+        m.includes("4.7")),
     inputPerM: 5,
     cachedInputPerM: 0.5,
     outputPerM: 25,
@@ -287,6 +312,11 @@ export function deriveLunaContextTelemetry(
 
   let totalInputTokens = 0;
   let totalCachedTokens = 0;
+  let totalCacheCreationTokens = 0;
+  let cacheCreation5mTokens = 0;
+  let cacheCreation1hTokens = 0;
+  let lastTurnCacheCreation5mTokens = 0;
+  let lastTurnCacheCreation1hTokens = 0;
   let totalOutputTokens = 0;
   let totalReasoningTokens = 0;
   let completedTurnCount = 0;
@@ -303,12 +333,21 @@ export function deriveLunaContextTelemetry(
     const turnCached = Math.min(turnInput, Math.max(0, rawTurnCached));
     const turnOutput = nonNeg(usage?.outputTokens ?? liveTurnUsage?.outputTokens);
     const turnReasoning = nonNeg(usage?.reasoningTokens ?? liveTurnUsage?.reasoningOutputTokens);
+    const turnCacheCreation = nonNeg(usage?.cacheCreationTokens);
+    const turnCacheCreation5m = nonNeg(usage?.cacheCreation5mTokens);
+    const turnCacheCreation1h = nonNeg(usage?.cacheCreation1hTokens);
 
     if (turn.status === "completed") {
       completedTurnCount += 1;
     }
 
-    const hasUsage = turnInput > 0 || turnOutput > 0 || turnCached > 0;
+    const hasUsage =
+      turnInput > 0 ||
+      turnOutput > 0 ||
+      turnCached > 0 ||
+      turnCacheCreation > 0 ||
+      turnCacheCreation5m > 0 ||
+      turnCacheCreation1h > 0;
     const runId =
       (turn.runAttemptId !== null ? runByAttemptId.get(turn.runAttemptId) : undefined) ??
       runByTurnId.get(turn.id) ??
@@ -331,6 +370,11 @@ export function deriveLunaContextTelemetry(
     if (hasUsage) {
       totalInputTokens += turnInput;
       totalCachedTokens += turnCached;
+      totalCacheCreationTokens += turnCacheCreation;
+      cacheCreation5mTokens += turnCacheCreation5m;
+      cacheCreation1hTokens += turnCacheCreation1h;
+      lastTurnCacheCreation5mTokens = turnCacheCreation5m;
+      lastTurnCacheCreation1hTokens = turnCacheCreation1h;
       totalOutputTokens += turnOutput;
       totalReasoningTokens += turnReasoning;
 
@@ -394,15 +438,35 @@ export function deriveLunaContextTelemetry(
   }
   const effectiveModel = latestTurnModel ?? input.model;
   const priceSpec = lookupModelPrice(effectiveModel);
-  const uncachedInput = Math.max(0, totalInputTokens - totalCachedTokens);
+  const clampedCacheCreation = Math.min(
+    Math.max(0, totalInputTokens - totalCachedTokens),
+    totalCacheCreationTokens,
+  );
+  const tier5mCreation = Math.min(clampedCacheCreation, cacheCreation5mTokens);
+  const tier1hCreation = Math.min(
+    Math.max(0, clampedCacheCreation - tier5mCreation),
+    cacheCreation1hTokens,
+  );
+  const unclassifiedCreation = Math.max(0, clampedCacheCreation - tier5mCreation - tier1hCreation);
+  const plainUncachedInput = Math.max(
+    0,
+    totalInputTokens - totalCachedTokens - clampedCacheCreation,
+  );
+  const cacheCreationCostWeighted = priceSpec
+    ? tier5mCreation * priceSpec.inputPerM * 1.25 +
+      tier1hCreation * priceSpec.inputPerM * 2.0 +
+      unclassifiedCreation * priceSpec.inputPerM * 1.25
+    : 0;
   const estimatedMinUsd = priceSpec
-    ? (uncachedInput * priceSpec.inputPerM +
+    ? (plainUncachedInput * priceSpec.inputPerM +
+        cacheCreationCostWeighted +
         totalCachedTokens * priceSpec.cachedInputPerM +
         totalOutputTokens * priceSpec.outputPerM) /
       1_000_000
     : 0;
   const estimatedMaxUsd = priceSpec
-    ? ((uncachedInput * priceSpec.inputPerM * 1.25 +
+    ? ((plainUncachedInput * priceSpec.inputPerM * 1.25 +
+        cacheCreationCostWeighted +
         totalCachedTokens * priceSpec.cachedInputPerM +
         totalOutputTokens * priceSpec.outputPerM) /
         1_000_000) *
@@ -546,6 +610,44 @@ export function deriveLunaContextTelemetry(
     percent: segmentTotal > 0 ? (seg.tokens / segmentTotal) * 100 : 0,
   }));
 
+  const estimatedCacheSavingsUsd =
+    priceSpec && totalCachedTokens > 0
+      ? (Math.max(0, priceSpec.inputPerM - priceSpec.cachedInputPerM) * totalCachedTokens) /
+        1_000_000
+      : 0;
+  const sessionHitRate = computeHitRate(totalCachedTokens, totalInputTokens);
+  const lowHitRateWarning =
+    chronologicalTurns.length >= 2 &&
+    sessionHitRate !== null &&
+    sessionHitRate < 40 &&
+    totalInputTokens >= 2_000;
+  const subagent1hWriteWarning = input.isSubagentThread === true && cacheCreation1hTokens > 0;
+
+  const driverHint = (input.providerDriver ?? effectiveModel ?? "").toLowerCase();
+  const isClaudeDriver = driverHint.includes("claude");
+  const isCodexDriver = driverHint.includes("codex") || driverHint.includes("gpt");
+  const isCopilotDriver = driverHint.includes("copilot");
+  const deferredModeActive = isCopilotDriver
+    ? true
+    : isClaudeDriver
+      ? (input.tokenPolicy?.claudeForceToolSearch ?? true)
+      : isCodexDriver
+        ? (input.tokenPolicy?.codexDeferredProxyMcp ?? true)
+        : false;
+  const deferredModeLabel = isCopilotDriver
+    ? "Copilot 代理延迟暴露"
+    : isClaudeDriver
+      ? deferredModeActive
+        ? "ToolSearch 按需延展"
+        : "全量 MCP Schema 注入"
+      : isCodexDriver
+        ? deferredModeActive
+          ? "Deferred Proxy MCP"
+          : "直接 MCP Schema 注入"
+        : "按默认工具暴露";
+  const prefixIncludedTokens = latestTotalInput > 0 ? latestTotalInput : usedTokens;
+  const deferredUnbilledEstimateTokens = deferredModeActive ? 12_000 : 0;
+
   return {
     model: effectiveModel,
     usedTokens,
@@ -566,7 +668,7 @@ export function deriveLunaContextTelemetry(
       totalOutputTokens,
       totalReasoningTokens,
       completedTurnCount,
-      hitRatePercent: computeHitRate(totalCachedTokens, totalInputTokens),
+      hitRatePercent: sessionHitRate,
     },
     estimatedApiCost: {
       known: priceSpec !== null,
@@ -586,6 +688,22 @@ export function deriveLunaContextTelemetry(
     recentTurns: [...chronologicalTurns].reverse(),
     speedByRunId,
     compositionBreakdown,
+    cacheDiagnostics: {
+      totalCacheCreationTokens,
+      cacheCreation5mTokens,
+      cacheCreation1hTokens,
+      lastTurnCacheCreation5mTokens,
+      lastTurnCacheCreation1hTokens,
+      lowHitRateWarning,
+      subagent1hWriteWarning,
+      estimatedCacheSavingsUsd,
+    },
+    prefixExposure: {
+      prefixIncludedTokens,
+      deferredUnbilledEstimateTokens,
+      deferredModeActive,
+      deferredModeLabel,
+    },
   };
 }
 

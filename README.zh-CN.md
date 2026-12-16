@@ -21,7 +21,7 @@
 
 > **Fork 声明：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）是基于 T3 Tools Inc. 开源项目 [**T3 Code**](https://github.com/pingdotgg/t3code)（MIT 协议）的独立分支。`main` 分支仅作为上游 `upstream/main` 的只读镜像；所有二开定制均位于 [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) 分支，并与官方 `~/.t3/userdata` 保持双向兼容。
 
-> **当前版本：** **LunaCode 1.3.1**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.1.md)。
+> **当前版本：** **LunaCode 1.3.2**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.2.md)。
 
 LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面端）**、**Web** 与 **Mobile（iOS / Android）** 一致的控制界面。支持 Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx、Kimi Code 及所有兼容 [ACP](./docs/user/providers-acp.md) 的 Agent，完全使用你自己的官方订阅与凭据。
 
@@ -38,7 +38,8 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | **账号与公网中继后端**   | 依赖 Clerk 商业云 + Cloudflare Workers / Zero Trust | **零依赖全自建一体化 Docker 后端**（`nidao008/lunacode-connect`，基于 Node 22 + `node:sqlite`）：邮箱账号 + OAuth2 PKCE/Device + Relay v1 + 内置二进制 WS 多路复用 `"t3_relay"` 隧道 + `/admin` 管理后台 + Webhook 离线队列 + APNs/FCM/Expo 推送                            |
 | **客户端后台地址配置**   | 构建期写死中继域名                                  | **公开版本零硬编码私人域名**：在 Desktop / Web / Mobile 界面内置运行时后台地址切换卡片，用户输入自己的 HTTPS 服务地址即可使用                                                                                                                                               |
 | **公网访问与局域网回切** | Relay 或手动配置                                    | 公网走 `t3_relay` 隧道，回到同一局域网自动通过 `ROUTE_KIND_RANK` 切回直连；支持 macOS `.local` mDNS 自动广播与自定义局域网域名切换                                                                                                                                          |
-| **上下文与缓存透视**     | 基础上下文指示                                      | 全端零额外 Token 消耗状态栏（上下文容量、提醒阈值、缓存命中率、TTL 倒计时、`tok/s` 输出速度）+ 交互式上下文/缓存透视弹窗                                                                                                                                                    |
+| **上下文与缓存透视**     | 基础上下文指示                                      | 全端零额外 Token 消耗状态栏（上下文容量、提醒阈值、缓存命中率、TTL 倒计时、`tok/s` 输出速度）+ 交互式上下文/缓存与 `5m`/`1h` 写入成本透视弹窗                                                                                                                               |
+| **Token 成本治理与保护** | 全量注入工具、后台隐式生成标题与提示词建议          | 独立 `LunaTokenPolicy` 治理中心（`eco`/`balanced`/`upstream` 三档预设）、Claude 强制 ToolSearch、子进程 5m 缓存锁、零 LLM 默认命名、按需 MCP 能力与子进程裁剪及 `t3_thread_wait` 防空等守卫（`LUNA-035`–`LUNA-039`）                                                        |
 | **会话压缩与接力**       | 原生 `/compact`                                     | 可选结构化 `/compact` 模板（默认关闭）、支持全局与按 CLI 驱动独立配置的 Turn 边界自动压缩（`% + K tokens` 双阈值与低收益熔断）及零 LLM 确定性结构化接力（`LUNA-005`, `LUNA-032`）                                                                                           |
 | **授权审批与 Git 历史**  | 审批混入工作日志或易双卡重复                        | 输入框顶部醒目单卡授权确认（直接展开允许/本会话允许/拒绝/取消与中文化操作按钮）+ Web/Mobile 全仓库只读 Git 提交历史分页与提交详情查看                                                                                                                                       |
 | **多 Agent 协作与看板**  | 编程式 `.ts`/`.js` 工作流与原生委派                 | 声明式 `*.flow.json` DAG 画布工作流（`LUNA-020`）、配额守卫与扇出拓扑及融合版 `Subagents` 面板（`LUNA-022`, `LUNA-024`）、`/overview` 总览（`LUNA-025`）、`/agents` 角色档案与团队小队（`LUNA-026`）、`/tasks` 看板（`LUNA-028`）及 `/discussions` 只读群聊（`LUNA-029`）   |
@@ -46,7 +47,7 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | **多账号与订阅合规**     | 配额聚合展示                                        | 严格遵守官方 ToS（零流量劫持/零私钥抓取/零自动轮询号池），提供手动隔离多账号向导、分账号配额拆解与订阅档位徽章、Kimi Code 合规配额读取、Antigravity 手动刷新与 `CgBI`/媒体坏图防毒与自动会话重建                                                                            |
 | **更新渠道与多平台发布** | `pingdotgg/t3code` Releases                         | 切换至 `nidao003/lunacode` GitHub Releases，并由 GitHub Actions 自动产出全端安装包及 `linux/amd64` / `linux/arm64` 多架构 Docker Hub 镜像                                                                                                                                   |
 
-### 已实现二开能力详述（`LUNA-001`–`LUNA-034`，已同步上游 `v0.1.16`）
+### 已实现二开能力详述（`LUNA-001`–`LUNA-039`，已同步上游 `v0.1.16`）
 
 完整清单与冲突策略见 [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) 及 [LunaCode 完整指南](./docs/lunacode.zh-CN.md)：
 
@@ -70,6 +71,11 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
    - 声明式 `*.flow.json` DAG 编排引擎与 Web/Mobile 工作流工作室（`LUNA-020`），配合配额感知的委派守卫（`LUNA-022`）、Antumi 风格发送方式卡/工作轨/委派扇出图与融合版 `Subagents` 右侧面板（支持定位、追问与快捷委派，`LUNA-023`, `LUNA-024`）、`/overview` 任务总览（`LUNA-025`）、`/agents` 静态 `.md` 档案与小队工作台（`LUNA-026`）、`/tasks` 依赖守卫看板（`LUNA-028`）及 `/discussions` 多智能体只读群聊（`LUNA-029`）。
 9. **用量全景洞察、运行中权限热更新与桌面细节修复（`LUNA-027`, `LUNA-030`, `LUNA-031`, `LUNA-033`, `LUNA-034`）**
    - 双 SVG Donut、53 周三态 Token 活动热力图、分 Provider Bento 视图与按账号/项目工作区筛选及项目消耗分布（`LUNA-027`, `LUNA-034`）；运行中与 Steer 权限模式实时同步及底部常驻入口（`LUNA-031`）；Windows JetBrains 原生 `*64.exe` 解包直启（`LUNA-030`）与 Windows 11 WCO 标题栏安全边距 + 全站已开启模型提供方分组筛选（`LUNA-033`）。
+10. **端到端 Token 成本治理闭环（`LUNA-035`–`LUNA-039`）**
+
+- 强制启用 Claude ToolSearch（`ENABLE_TOOL_SEARCH=true`, `auto:5`）、锁定委派子进程/群聊 `5m` Prompt Cache TTL，并在隔离辅助 `ClaudeTextGeneration` 调用时完整保留用户 `env`/鉴权配置（`LUNA-035`）。
+- 默认关闭高耗提示词建议（`false`）且自动线程/worktree 命名默认走零 LLM 确定性策略（合并 AI 模式保护用户手改标题，`LUNA-036`）；`/discussions` 群聊启用增量 Delta 传送与显式游标防漏读，修复接力 Token 预算膨胀（`LUNA-037`）。
+- 按会话活跃能力与委派层级裁剪 MCP `tools/list` 及精简子进程指令、切换 Copilot/Codex 为缓存友好代理暴露，并落地独立 `<stateDir>/lunacode/token-policy.json` 治理中心（`eco`/`balanced`/`upstream`、分操作轻量模型、Web/Mobile 缓存费用透视与 `wakeOnComplete` 防空等守卫，`LUNA-038`, `LUNA-039`）。
 
 ---
 
@@ -117,18 +123,18 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 # B. 打包并导出 linux/amd64 离线镜像包，方便上传到无公网/国内加速不便的服务器
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64 \
-  --tag lunacode-connect:1.3.1 \
-  --export-tar ./lunacode-connect-1.3.1-linux-amd64.tar.gz
+  --tag lunacode-connect:1.3.2 \
+  --export-tar ./lunacode-connect-1.3.2-linux-amd64.tar.gz
 
 # 在目标服务器导入并启动：
-bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.1-linux-amd64.tar.gz
+bash services/lunacode-connect/scripts/deploy.sh --tar ./lunacode-connect-1.3.2-linux-amd64.tar.gz
 
 # C. 本地跨架构编译（amd64 + arm64）并推送到你自己的 Docker Hub
 docker login -u <你的DockerHub用户名>
 bash services/lunacode-connect/scripts/build-image.sh \
   --platform linux/amd64,linux/arm64 \
   --tag <你的DockerHub用户名>/lunacode-connect:latest \
-  --tag <你的DockerHub用户名>/lunacode-connect:1.3.1 \
+  --tag <你的DockerHub用户名>/lunacode-connect:1.3.2 \
   --push
 ```
 

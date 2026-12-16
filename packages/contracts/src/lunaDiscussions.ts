@@ -81,6 +81,8 @@ export const LunaDiscussionMember = Schema.Struct({
   threadId: ThreadId,
   status: LunaDiscussionMemberStatus,
   error: Schema.optional(Schema.String),
+  /** ID of the last discussion turn already delivered into this member's native thread. */
+  lastSeenTurnId: Schema.optional(TrimmedNonEmptyString),
 });
 export type LunaDiscussionMember = typeof LunaDiscussionMember.Type;
 

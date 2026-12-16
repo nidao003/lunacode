@@ -188,6 +188,13 @@ import {
   LunaAutoCompactionSaveResult,
 } from "./lunaAutoCompaction.ts";
 import {
+  LunaTokenPolicyError,
+  LunaTokenPolicyGetInput,
+  LunaTokenPolicyGetResult,
+  LunaTokenPolicyUpdateInput,
+  LunaTokenPolicyUpdateResult,
+} from "./lunaTokenPolicy.ts";
+import {
   LunaTaskCreateInput,
   LunaTaskCreateResult,
   LunaTaskDeleteInput,
@@ -885,6 +892,8 @@ export const WS_METHODS = {
   lunaAutoCompactionGet: "luna.autoCompaction.get",
   lunaAutoCompactionSave: "luna.autoCompaction.save",
   lunaAutoCompactionResetFuse: "luna.autoCompaction.resetFuse",
+  lunaTokenPolicyGet: "lunaTokenPolicy.get",
+  lunaTokenPolicyUpdate: "lunaTokenPolicy.update",
 } as const;
 
 const WsServerUpsertKeybindingRpc = Rpc.make(WS_METHODS.serverUpsertKeybinding, {
@@ -2881,6 +2890,18 @@ const WsLunaAutoCompactionResetFuseRpc = Rpc.make(WS_METHODS.lunaAutoCompactionR
   error: Schema.Union([LunaAutoCompactionError, EnvironmentAuthorizationError]),
 });
 
+const WsLunaTokenPolicyGetRpc = Rpc.make(WS_METHODS.lunaTokenPolicyGet, {
+  payload: LunaTokenPolicyGetInput,
+  success: LunaTokenPolicyGetResult,
+  error: Schema.Union([LunaTokenPolicyError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaTokenPolicyUpdateRpc = Rpc.make(WS_METHODS.lunaTokenPolicyUpdate, {
+  payload: LunaTokenPolicyUpdateInput,
+  success: LunaTokenPolicyUpdateResult,
+  error: Schema.Union([LunaTokenPolicyError, EnvironmentAuthorizationError]),
+});
+
 const WsScheduledTasksSubscribeRpc = Rpc.make(WS_METHODS.scheduledTasksSubscribe, {
   payload: ScheduledTaskListInput,
   success: ScheduledTaskListResult,
@@ -3100,6 +3121,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsLunaAutoCompactionGetRpc,
   WsLunaAutoCompactionSaveRpc,
   WsLunaAutoCompactionResetFuseRpc,
+  WsLunaTokenPolicyGetRpc,
+  WsLunaTokenPolicyUpdateRpc,
   WsScheduledTasksSubscribeRpc,
   WsScheduledTasksUpsertRpc,
   WsScheduledTasksSetEnabledRpc,

@@ -63,6 +63,11 @@ import {
 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ServerConfig from "../config.ts";
+import {
+  registerLaunchWakeSubscription,
+  THREAD_WAIT_SPIN_WARNING,
+  unregisterLaunchWakeSubscription,
+} from "../lunacode/threadWaitGuard.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -670,6 +675,163 @@ describe("OrchestratorMcpService", () => {
         assert.notProperty(waited, "next");
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
     }),
+  );
+
+  it.effect(
+    "emits backoff warning after consecutive non-waking wait timeouts and skips it when launch wake is active",
+    () =>
+      Effect.gen(function* () {
+        const callerThreadId = ThreadId.make("thread:mcp-wait-guard-caller");
+        const standaloneThreadId = ThreadId.make("thread:mcp-wait-guard-target");
+        const wakeThreadId = ThreadId.make("thread:mcp-wait-guard-waking");
+        const projectId = ProjectId.make("project:mcp-wait-guard");
+        let standaloneTimedOut = true;
+        const makeTargetShell = (threadId: ThreadId): OrchestrationV2ThreadShell => ({
+          ...liveThreadShell(threadId),
+          projectId,
+        });
+        const targetProjection = (threadId: ThreadId, runStatus: "running" | "completed") =>
+          ({
+            thread: {
+              id: threadId,
+              title: "Standalone",
+              forkedFrom: null,
+            },
+            runs: [
+              {
+                id: RunId.make(`run:${threadId}`),
+                status: runStatus,
+              },
+            ],
+            contextTransfers: [],
+            messages: [],
+            subagents: [],
+            providerThreads: [],
+            providerTurns: [],
+            runtimeRequests: [],
+            nodes: [],
+            turnItems: [],
+          }) as unknown as OrchestrationV2ThreadProjection;
+        const layerDependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadRecords: (threadId) =>
+              Effect.succeed(
+                targetProjection(
+                  threadId,
+                  threadId === standaloneThreadId && !standaloneTimedOut ? "completed" : "running",
+                ),
+              ),
+            getThreadShell: (threadId) => Effect.succeed(makeTargetShell(threadId)),
+            getProjectThreadRecords: (input) =>
+              Effect.succeed(
+                targetProjection(
+                  input.threadId,
+                  input.threadId === standaloneThreadId && !standaloneTimedOut
+                    ? "completed"
+                    : "running",
+                ),
+              ),
+            waitForThread: (input) => {
+              const timedOut = input.threadId === wakeThreadId ? true : standaloneTimedOut;
+              return Effect.succeed({
+                threadId: input.threadId,
+                run: {
+                  id: RunId.make(`run:${input.threadId}`),
+                  status: timedOut ? "running" : "completed",
+                } as unknown as OrchestrationV2ThreadProjection["runs"][number],
+                timedOut,
+              });
+            },
+            dispatch: () => Effect.succeed({} as never),
+          }),
+          ServerSettings.layerTest(),
+          Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
+            list: () => Effect.succeed([]),
+          }),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        const scope: McpInvocationScope = {
+          environmentId: EnvironmentId.make("environment:mcp-wait-guard"),
+          requestNamespace: "provider-session:mcp-wait-guard",
+          thread: {
+            threadId: callerThreadId,
+            providerSessionId: "provider-session:mcp-wait-guard",
+            providerInstanceId: ProviderInstanceId.make("codex"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration"]),
+          issuedAt: 1,
+        };
+
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+
+          const firstTimeout = yield* service.waitForThread(scope, {
+            threadId: standaloneThreadId,
+          });
+          assert.isTrue(firstTimeout.timedOut);
+          assert.isUndefined(firstTimeout.warning);
+
+          const secondTimeout = yield* service.waitForThread(scope, {
+            threadId: standaloneThreadId,
+          });
+          assert.isTrue(secondTimeout.timedOut);
+          assert.strictEqual(secondTimeout.warning, THREAD_WAIT_SPIN_WARNING);
+
+          // Completion clears the backoff counter; a subsequent single timeout does not warn.
+          standaloneTimedOut = false;
+          const finishedWait = yield* service.waitForThread(scope, {
+            threadId: standaloneThreadId,
+          });
+          assert.isFalse(finishedWait.timedOut);
+          assert.isUndefined(finishedWait.warning);
+
+          standaloneTimedOut = true;
+          const resetTimeout = yield* service.waitForThread(scope, {
+            threadId: standaloneThreadId,
+          });
+          assert.isUndefined(resetTimeout.warning);
+
+          // An active wakeOnComplete / notifyOnCompletion launch advertises `next` only to its caller
+          // and never leaks wake suppression to unrelated caller threads.
+          const otherCallerScope: McpInvocationScope = {
+            ...scope,
+            thread: {
+              threadId: ThreadId.make("thread:mcp-wait-guard-other-caller"),
+              providerSessionId: "provider-session:mcp-wait-guard-other",
+              providerInstanceId: ProviderInstanceId.make("codex"),
+            },
+          };
+          registerLaunchWakeSubscription(callerThreadId, wakeThreadId);
+          try {
+            const wakeWait1 = yield* service.waitForThread(scope, { threadId: wakeThreadId });
+            const wakeWait2 = yield* service.waitForThread(scope, { threadId: wakeThreadId });
+            assert.equal(wakeWait1.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+            assert.equal(wakeWait2.next, ORCHESTRATOR_MCP_RUNNING_TASK_NEXT);
+            assert.isUndefined(wakeWait1.warning);
+            assert.isUndefined(wakeWait2.warning);
+
+            const otherWait1 = yield* service.waitForThread(otherCallerScope, {
+              threadId: wakeThreadId,
+            });
+            const otherWait2 = yield* service.waitForThread(otherCallerScope, {
+              threadId: wakeThreadId,
+            });
+            assert.notProperty(otherWait1, "next");
+            assert.notProperty(otherWait2, "next");
+            assert.isUndefined(otherWait1.warning);
+            assert.strictEqual(otherWait2.warning, THREAD_WAIT_SPIN_WARNING);
+          } finally {
+            unregisterLaunchWakeSubscription(callerThreadId, wakeThreadId);
+          }
+        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+      }),
   );
 
   it.effect.each(["no runs", "a finished run"] as const)(

@@ -404,7 +404,9 @@ export const makeAcpRegistryAdapterV2 = Effect.fn("makeAcpRegistryAdapterV2")(fu
       ? {}
       : {
           clientCapabilitiesMeta: copilotClientCapabilitiesMeta,
-          deferMcpTools: true,
+          // Keep Copilot on cache-safe deferred-proxy (static surface via tool_search/tool_call)
+          // so tools/list never mutates mid-turn and non-HTTP transports never dump all tools.
+          deferMcpTools: "proxy" as const,
           registerExtensions: copilotRouting.registerExtensions,
           normalizeSessionUpdate: copilotRouting.normalizeSessionUpdate,
           extractSubagentUpdate: extractCopilotSubagentUpdate,

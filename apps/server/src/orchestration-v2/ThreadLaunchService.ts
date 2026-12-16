@@ -72,6 +72,13 @@ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
+import {
+  claimMergedNaming,
+  deriveLocalBranchSlug,
+  prepareNamingMessage,
+  releaseMergedNamingClaim,
+  resolveAutoNamingMode,
+} from "../lunacode/backgroundNamingPolicy.ts";
 
 // The agent waits for its branch name; a rate-limited provider would hold it for minutes.
 const BRANCH_NAME_TIMEOUT = "20 seconds";
@@ -139,7 +146,13 @@ export interface ThreadLaunchInput {
 
 type PreparationInput = Pick<
   ThreadLaunchInput,
-  "commandId" | "projectId" | "workspaceStrategy" | "initialMessage" | "linkOrigin"
+  | "commandId"
+  | "projectId"
+  | "workspaceStrategy"
+  | "initialMessage"
+  | "linkOrigin"
+  | "generateTitle"
+  | "titleRenamed"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -702,6 +715,7 @@ const make = Effect.gen(function* () {
     }
     const projectCommandsNow = projectCommandsFor(input, threadId);
     yield* Effect.gen(function* () {
+      const autoNamingMode = resolveAutoNamingMode();
       const initialMessage = input.initialMessage;
       const generateBranchNameFor = Effect.fn("ThreadLaunchService.generateBranchNameFor")(
         function* (cwd: string, message: ThreadLaunchInitialMessage) {
@@ -717,6 +731,7 @@ const make = Effect.gen(function* () {
                   yield* providerRegistry.getProviders,
                   input.projectId,
                 );
+          const prepared = prepareNamingMessage(message.text, message.attachments);
           return yield* textGeneration
             .generateBranchName({
               naming: {
@@ -725,8 +740,9 @@ const make = Effect.gen(function* () {
                 instructions: settings.branchNameInstructions,
               },
               cwd,
-              message: message.text,
-              attachments: message.attachments,
+              message: prepared.message,
+              attachments: prepared.attachments,
+              ...(input.generateTitle === true ? { includeTitle: true } : {}),
               ...(message.context ? { context: message.context } : {}),
               modelSelection,
               projectId: input.projectId,
@@ -735,6 +751,7 @@ const make = Effect.gen(function* () {
             .pipe(
               Effect.map((result) => ({
                 branch: result.branch,
+                ...(result.title !== undefined ? { title: result.title } : {}),
                 exactName: settings.branchNamingMode === "custom",
               })),
             );
@@ -747,12 +764,22 @@ const make = Effect.gen(function* () {
       let branch: string | null;
       if (generatedTemporaryBranch) {
         const uuid = yield* randomUuidV4;
-        branch = buildTemporaryWorktreeBranchName(() => uuid.replaceAll("-", ""));
+        const shortHex = uuid.replaceAll("-", "");
+        branch = buildTemporaryWorktreeBranchName(() => shortHex);
         const settings = yield* serverSettings.getSettings.pipe(
           Effect.map((settings) => resolveProjectSettings(settings, input.projectId).settings),
           Effect.orElseSucceed(() => null),
         );
-        if (settings?.branchNamingMode === "static" || settings?.branchNamingMode === "custom") {
+        if (autoNamingMode === "local" && initialMessage !== undefined) {
+          branch = deriveLocalBranchSlug(initialMessage.text, {
+            mode: settings?.branchNamingMode,
+            prefix: settings?.branchNamePrefix,
+            fallbackHash: shortHex.slice(0, 8),
+          });
+        } else if (
+          settings?.branchNamingMode === "static" ||
+          settings?.branchNamingMode === "custom"
+        ) {
           branch = formatGeneratedBranchName(branch.slice(-8), {
             mode: settings.branchNamingMode,
             prefix: settings.branchNamePrefix,
@@ -768,6 +795,7 @@ const make = Effect.gen(function* () {
           : null;
       // The agent waits for this LLM call; start it now so it overlaps fetch, checkout and setup.
       const branchName =
+        autoNamingMode === "ai-merged" &&
         reused === undefined &&
         initialMessage !== undefined &&
         (input.workspaceStrategy.type === "worktree" || worktreePath !== null) &&
@@ -1033,6 +1061,7 @@ const make = Effect.gen(function* () {
       }
 
       if (
+        autoNamingMode === "ai-merged" &&
         reused === undefined &&
         worktreePath !== null &&
         branch !== null &&
@@ -1046,7 +1075,7 @@ const make = Effect.gen(function* () {
             ? generateBranchNameFor(worktreeCwd, initialMessage)
             : Fiber.join(branchName);
         branchRename = yield* generatedName.pipe(
-          Effect.flatMap(({ branch: newBranch, exactName }) =>
+          Effect.flatMap(({ branch: newBranch, title: generatedTitle, exactName }) =>
             Effect.suspend(
               (): Effect.Effect<
                 { readonly branch: string },
@@ -1072,17 +1101,32 @@ const make = Effect.gen(function* () {
                   createdBranch = renamed.branch;
                 }),
               ),
+              Effect.map((renamed) => ({
+                branch: renamed.branch,
+                ...(generatedTitle !== undefined ? { title: generatedTitle } : {}),
+              })),
               Effect.uninterruptible,
             ),
           ),
           Effect.flatMap((renamed) =>
             Effect.gen(function* () {
+              const currentProjection = yield* threads
+                .getThreadProjection(threadId)
+                .pipe(Effect.orElseSucceed(() => null));
+              const shouldWriteGeneratedTitle =
+                renamed.title !== undefined &&
+                input.titleRenamed !== true &&
+                currentProjection !== null &&
+                currentProjection.thread.titleRenamed !== true;
               yield* threads
                 .dispatch({
                   type: "thread.metadata.update",
                   commandId: CommandId.make(`${input.commandId}:branch-rename`),
                   threadId,
                   branch: renamed.branch,
+                  ...(shouldWriteGeneratedTitle
+                    ? { title: renamed.title, titleRenamed: false }
+                    : {}),
                   worktreePath: worktreeCwd,
                   expectedBranch: oldBranch,
                   expectedWorktreePath: worktreeCwd,
@@ -1661,6 +1705,23 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { initialMessage: { ...initialMessage, workspaceStrategy } }),
             });
+      const autoNamingMode = resolveAutoNamingMode();
+      const willUseAiMergedWorktreeNaming =
+        autoNamingMode === "ai-merged" &&
+        input.generateTitle === true &&
+        initialMessage !== undefined &&
+        ((workspaceStrategy.type === "worktree" &&
+          (workspaceStrategy.branch === undefined ||
+            isTemporaryWorktreeBranch(workspaceStrategy.branch))) ||
+          (workspaceStrategy.type === "existing_worktree" &&
+            initialBranch !== null &&
+            isTemporaryWorktreeBranch(initialBranch)));
+      if (willUseAiMergedWorktreeNaming) {
+        yield* Effect.acquireRelease(
+          Effect.sync(() => claimMergedNaming(candidateThreadId)),
+          () => Effect.sync(() => releaseMergedNamingClaim(candidateThreadId)),
+        );
+      }
       const claimed = yield* claimDispatch.pipe(
         Effect.mapError(
           mapError(
@@ -1845,6 +1906,7 @@ const make = Effect.gen(function* () {
         ...(messageSequence === undefined ? {} : { sequence: messageSequence }),
       };
     },
+    Effect.scoped,
     // The message commits a preparing run that only this call schedules, so a
     // caller that goes away must not stop the launch between the two.
     Effect.uninterruptible,

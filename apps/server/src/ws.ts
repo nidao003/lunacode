@@ -301,6 +301,10 @@ import {
   LunaAutoCompactionService,
   makeStandaloneAutoCompactionRpcFallback,
 } from "./lunacode/autoCompactionService.ts";
+import {
+  LunaTokenPolicyService,
+  makeStandaloneTokenPolicyRpcFallback,
+} from "./lunacode/tokenPolicyStore.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -2106,6 +2110,11 @@ export const layerWsRpc = (
           Option.isSome(opt) ? Effect.succeed(opt.value) : makeStandaloneAutoCompactionRpcFallback,
         ),
       );
+      const lunaTokenPolicyService = yield* Effect.serviceOption(LunaTokenPolicyService).pipe(
+        Effect.flatMap((opt) =>
+          Option.isSome(opt) ? Effect.succeed(opt.value) : makeStandaloneTokenPolicyRpcFallback,
+        ),
+      );
       // The service's messages are built from its own attributes, so they are safe to send.
       const toWorkflowRequestError = (error: Workflows.WorkflowError) =>
         new WorkflowRequestError({ message: error.message });
@@ -3299,6 +3308,10 @@ export const layerWsRpc = (
           lunaAutoCompactionService.saveConfig(input.config),
         [WS_METHODS.lunaAutoCompactionResetFuse]: (input) =>
           lunaAutoCompactionService.resetFuse(input.threadId),
+        [WS_METHODS.lunaTokenPolicyGet]: (_input) =>
+          lunaTokenPolicyService.get().pipe(Effect.map((settings) => ({ settings }))),
+        [WS_METHODS.lunaTokenPolicyUpdate]: (input) =>
+          lunaTokenPolicyService.update(input).pipe(Effect.map((settings) => ({ settings }))),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
           scheduledTasks.subscribeList().pipe(Stream.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksUpsert]: (input) => scheduledTasks.upsert(input),
@@ -3816,6 +3829,11 @@ export const layerWsRpc = (
             const settings = yield* providerInstanceMutation === undefined
               ? serverSettings.updateSettings(nextPatch)
               : serverSettings.updateProviderInstance(providerInstanceMutation, nextPatch);
+            if (nextPatch.promptSuggestionsEnabled !== undefined) {
+              yield* lunaTokenPolicyService
+                .update({ promptSuggestionsEnabled: settings.promptSuggestionsEnabled })
+                .pipe(Effect.ignore);
+            }
             const redacted = ServerSettings.redactServerSettingsForClient(settings, settingsClient);
             return sparseResult === true &&
               settingsDefaultsDigest === SERVER_SETTINGS_DEFAULTS_DIGEST

@@ -1,6 +1,8 @@
 import {
+  DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
   MessageId,
   NodeId,
+  ProviderTurnId,
   ProviderThreadId,
   RunId,
   ThreadId,
@@ -146,5 +148,78 @@ describe("buildDeterministicHandoff", () => {
     expect(result.markdown).toContain("已历次压缩 3 次");
     expect(result.markdown).toContain("AssertionError: expected 1 to be 2");
     expect(result.charCount).toBeLessThanOrEqual(3000);
+  });
+});
+
+describe("cacheDiagnostics & prefixExposure", () => {
+  it("suppresses lowHitRateWarning on turn 1 cold cache and alerts from turn 2 onward", () => {
+    const providerThreadId = ProviderThreadId.make("pt-diag");
+    const makeTurn = (ordinal: number) => ({
+      id: ProviderTurnId.make(`pturn-${ordinal}`),
+      providerThreadId,
+      runAttemptId: null,
+      ordinal,
+      status: "completed" as const,
+      startedAt: DateTime.makeUnsafe("2026-12-06T10:00:00.000Z"),
+      completedAt: DateTime.makeUnsafe("2026-12-06T10:00:10.000Z"),
+      model: "claude-opus-4-7",
+      tokenUsage: undefined,
+      turnTokenUsage: {
+        usageStatus: "complete" as const,
+        usageScope: "main_agent" as const,
+        hasSubagents: false,
+        inputTokens: 10_000,
+        cachedInputTokens: 2_000,
+        cacheCreationTokens: 8_000,
+        cacheCreation5mTokens: 3_000,
+        cacheCreation1hTokens: 5_000,
+        outputTokens: 500,
+      },
+    });
+
+    const singleTurn = deriveLunaContextTelemetry({
+      providerTurns: [makeTurn(1)],
+      runs: [],
+      visibleTurnItems: [],
+      messages: [],
+      contextWindow: null,
+      liveUsage: null,
+      model: "claude-opus-4-7",
+      activeProviderThreadId: providerThreadId,
+      isSubagentThread: true,
+      providerDriver: "claudeAgent",
+      tokenPolicy: DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
+    });
+
+    expect(singleTurn.cacheDiagnostics?.totalCacheCreationTokens).toBe(8_000);
+    expect(singleTurn.cacheDiagnostics?.cacheCreation5mTokens).toBe(3_000);
+    expect(singleTurn.cacheDiagnostics?.cacheCreation1hTokens).toBe(5_000);
+    expect(singleTurn.cacheDiagnostics?.subagent1hWriteWarning).toBe(true);
+    expect(singleTurn.cacheDiagnostics?.lowHitRateWarning).toBe(false);
+    expect(singleTurn.cacheDiagnostics?.estimatedCacheSavingsUsd).toBeGreaterThan(0);
+    expect(singleTurn.prefixExposure?.deferredModeActive).toBe(true);
+    expect(singleTurn.prefixExposure?.deferredUnbilledEstimateTokens).toBeGreaterThan(0);
+
+    // Claude Opus 4.7 uses Opus 4.x pricing ($5 input, $0.5 cached, $25 output) + 1.25x 5m / 2.0x 1h write tiers.
+    expect(singleTurn.estimatedApiCost.label).toBe("Claude Opus 4.x");
+    expect(singleTurn.estimatedApiCost.inputPerM).toBe(5);
+    const expectedMinUsd =
+      (3_000 * 5 * 1.25 + 5_000 * 5 * 2.0 + 2_000 * 0.5 + 500 * 25) / 1_000_000;
+    expect(singleTurn.estimatedApiCost.minUsd).toBeCloseTo(expectedMinUsd, 8);
+
+    const twoTurns = deriveLunaContextTelemetry({
+      providerTurns: [makeTurn(1), makeTurn(2)],
+      runs: [],
+      visibleTurnItems: [],
+      messages: [],
+      contextWindow: null,
+      liveUsage: null,
+      model: "claude-opus-4-7",
+      activeProviderThreadId: providerThreadId,
+      isSubagentThread: true,
+      providerDriver: "claudeAgent",
+      tokenPolicy: DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
+    });
+    expect(twoTurns.cacheDiagnostics?.lowHitRateWarning).toBe(true);
   });
 });

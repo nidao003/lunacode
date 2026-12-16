@@ -155,6 +155,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.lunaAutoCompactionGet]: "orchestration",
   [WS_METHODS.lunaAutoCompactionSave]: "orchestration",
   [WS_METHODS.lunaAutoCompactionResetFuse]: "orchestration",
+  [WS_METHODS.lunaTokenPolicyGet]: "orchestration",
+  [WS_METHODS.lunaTokenPolicyUpdate]: "orchestration",
   [WS_METHODS.scheduledTasksSubscribe]: "scheduledTasks",
   [WS_METHODS.scheduledTasksUpsert]: "scheduledTasks",
   [WS_METHODS.scheduledTasksSetEnabled]: "scheduledTasks",

@@ -1828,6 +1828,14 @@ export default function ChatView(props: ChatViewProps) {
     activeThreadLiveTokenUsage,
     activeProviderThread,
   );
+  const lunaTokenPolicyQuery = useEnvironmentQuery(
+    isServerThread && typeof serverEnvironment.lunaTokenPolicy === "function"
+      ? serverEnvironment.lunaTokenPolicy({
+          environmentId,
+          input: {},
+        })
+      : null,
+  );
   const lunaContextTelemetry = isServerThread
     ? deriveLunaContextTelemetry({
         providerTurns: serverProjection?.providerTurns ?? [],
@@ -1839,6 +1847,9 @@ export default function ChatView(props: ChatViewProps) {
         liveUsage: activeThreadLiveTokenUsage ?? null,
         model: activeUsageModel,
         activeProviderThreadId: activeProviderThread?.id,
+        isSubagentThread: activeThread?.lineage.relationshipToParent === "subagent",
+        providerDriver: conversationProviderStatus?.driver ?? activeProviderStatus?.driver ?? null,
+        tokenPolicy: lunaTokenPolicyQuery.data?.settings ?? null,
       })
     : null;
   const lunaAutoCompactionQuery = useEnvironmentQuery(

@@ -1,7 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ThreadViewers from "../orchestration-v2/ThreadViewers.ts";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -120,7 +120,7 @@ const toolHandlerServices = Layer.mergeAll(
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-const claudeSystemAppend = () => {
+const claudeSystemAppend = (subagent = false) => {
   const { systemPrompt } = makeClaudeQueryOptions({
     modelSelection: {
       instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER),
@@ -129,20 +129,79 @@ const claudeSystemAppend = () => {
     nativeThreadId: "context-budget",
     resume: false,
     cwd: null,
+    subagent,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
   });
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };
 
-const codexAdditionalContext = () =>
+const codexAdditionalContext = (subagent = false) =>
   Object.values(
     buildCodexAdditionalContext(
       { model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol", reasoningEffort: "high" },
-      { browser: true, device: true },
+      subagent
+        ? { browser: false, device: false, subagent: true }
+        : { browser: true, device: true },
     ),
   )
     .map((entry) => entry.value)
     .join("");
+
+const scopedBudgetScope = (subagent: boolean): McpInvocationContext.McpInvocationScope => ({
+  environmentId: EnvironmentId.make("env-budget"),
+  capabilities: new Set(["orchestration", "worktree", "pull-requests", "issues"] as const),
+  issuedAt: 1,
+  requestNamespace: "budget",
+  thread: {
+    threadId: ThreadId.make("thread-budget"),
+    providerSessionId: "session-budget",
+    providerInstanceId: ProviderInstanceId.make(CLAUDE_PROVIDER),
+    subagent,
+  },
+  client: undefined,
+  linkedEnvironments: false,
+  agentFeedback: "off",
+  workflows: false,
+  threadGroups: false,
+  forge: false,
+});
+
+const serializeAdvertisedTools = (
+  tools: typeof McpServer.McpServer.Service.tools,
+  scope?: McpInvocationContext.McpInvocationScope,
+) =>
+  Effect.forEach(tools, (entry) =>
+    Effect.sync(() => {
+      const enabledWhen = Context.getOrUndefined(entry.annotations, McpSchema.EnabledWhen);
+      if (scope === undefined) {
+        return enabledWhen !== McpInvocationContext.hiddenFromThreads &&
+          enabledWhen !== McpInvocationContext.linkedCallersOnly
+          ? entry
+          : null;
+      }
+      return enabledWhen === undefined ||
+        enabledWhen({ protocolVersion: "2025-03-26", capabilities: {} })
+        ? entry
+        : null;
+    }),
+  ).pipe(
+    Effect.map((entries) =>
+      utf8Bytes(
+        JSON.stringify(
+          entries
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+            .map(({ tool }) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+            })),
+        ),
+      ),
+    ),
+    scope === undefined
+      ? (effect) => effect
+      : Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
+  );
 
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -168,33 +227,31 @@ it.effect(
 
 // CI rejects a PR that raises any value above main's agentContextBudget.json, so growth
 // needs the agent-context-increase label. Lower the values when the text shrinks.
-it.effect("agent context matches the committed budget", () =>
+it.effect("agent context matches the committed three-line ratchet budget", () =>
   Effect.gen(function* () {
     const mcp = yield* McpServer.McpServer;
     const measured = {
-      claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend()),
-      codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext()),
+      claudeSystemAppendBytes: utf8Bytes(claudeSystemAppend(false)),
+      codexAdditionalContextBytes: utf8Bytes(codexAdditionalContext(false)),
       // The model sees these fields. outputSchema and annotations are protocol metadata.
-      mcpToolListJsonBytes: utf8Bytes(
-        JSON.stringify(
-          mcp.tools
-            // No agent in a thread is offered these, so they cost no agent any context.
-            .filter(({ annotations }) => {
-              const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-              return (
-                enabledWhen !== McpInvocationContext.hiddenFromThreads &&
-                enabledWhen !== McpInvocationContext.linkedCallersOnly
-              );
-            })
-            .map(({ tool }) => ({
-              name: tool.name,
-              description: tool.description,
-              inputSchema: tool.inputSchema,
-            })),
-        ),
+      mcpToolListJsonBytes: yield* serializeAdvertisedTools(mcp.tools),
+      defaultTopLevelMcpJsonBytes: yield* serializeAdvertisedTools(
+        mcp.tools,
+        scopedBudgetScope(false),
       ),
+      delegatedSubagentMcpJsonBytes: yield* serializeAdvertisedTools(
+        mcp.tools,
+        scopedBudgetScope(true),
+      ),
+      subagentSystemAppendBytes: utf8Bytes(claudeSystemAppend(true)),
+      subagentCodexAdditionalContextBytes: utf8Bytes(codexAdditionalContext(true)),
     };
 
+    expect(measured.mcpToolListJsonBytes).toBeLessThanOrEqual(65_500);
+    expect(measured.defaultTopLevelMcpJsonBytes).toBeLessThan(50_000);
+    expect(measured.delegatedSubagentMcpJsonBytes).toBeLessThan(35_000);
+    expect(measured.subagentSystemAppendBytes).toBeLessThan(1_500);
+    expect(measured.subagentCodexAdditionalContextBytes).toBeLessThan(1_500);
     expect(
       measured,
       "Set agentContextBudget.json to the measured values. Before you cut text to fit, run the evals that cover it (evals/README.md).",

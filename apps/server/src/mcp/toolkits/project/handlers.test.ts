@@ -30,6 +30,7 @@ import * as ThreadImportService from "../../../orchestration-v2/ThreadImportServ
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerConfig from "../../../config.ts";
+import { hasLaunchWakeSubscription } from "../../../lunacode/threadWaitGuard.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -1108,5 +1109,104 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(result.at(-1)?.result).toMatchObject({ id: harness.projectId, autoPull: true });
+  }),
+);
+
+it.effect("t3_thread_launch with wakeOnComplete wakes caller and cleans up wake subscription", () =>
+  Effect.gen(function* () {
+    const callerThreadId = ThreadId.make("thread:wake-caller");
+    const launchedThreadId = ThreadId.make("thread:wake-target");
+    const launchedRunId = "run:wake-target" as never;
+    const dispatchedTexts: Array<string> = [];
+    let markDispatched: (() => void) | undefined;
+    const dispatchedPromise = new Promise<void>((resolve) => {
+      markDispatched = resolve;
+    });
+    const callerThread = {
+      id: callerThreadId,
+      projectId: ProjectId.make("project:client-target"),
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      deletedAt: null,
+      archivedAt: null,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      activeRunId: "run:caller",
+    } as unknown as OrchestrationV2ThreadShell;
+    const harness = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched: [],
+      callerThread,
+    });
+    const dependencies = Layer.merge(
+      harness.dependencies,
+      Layer.mergeAll(
+        Layer.mock(ThreadLaunch.ThreadLaunchService)({
+          checkWorktreeBase: () => Effect.void,
+          launch: (launch) =>
+            Effect.succeed({
+              threadId: launchedThreadId,
+              projection: {
+                thread: {
+                  id: launchedThreadId,
+                  projectId: launch.projectId,
+                  title: launch.title,
+                  modelSelection: launch.modelSelection,
+                },
+                runs: [
+                  {
+                    id: launchedRunId,
+                    userMessageId: launch.initialMessage?.messageId,
+                    status: "running",
+                  },
+                ],
+              },
+              resumed: false,
+            } as unknown as ThreadLaunch.ThreadLaunchResult),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (threadId) =>
+            Effect.succeed(threadId === callerThreadId ? callerThread : null),
+          waitForThread: () =>
+            Effect.succeed({
+              threadId: launchedThreadId,
+              run: { id: launchedRunId, status: "completed" } as never,
+              timedOut: false,
+            }),
+          dispatch: (command) =>
+            Effect.sync(() => {
+              if ("text" in command && typeof command.text === "string") {
+                dispatchedTexts.push(command.text);
+                markDispatched?.();
+              }
+              return {} as never;
+            }),
+        }),
+      ),
+    );
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+
+    const launched = yield* toolkit
+      .handle("t3_thread_launch", {
+        projectId: harness.projectId,
+        title: "Background wake task",
+        message: "Do the work",
+        wakeOnComplete: true,
+      })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(launched.at(-1)?.result).toMatchObject({
+      threadId: launchedThreadId,
+      runId: launchedRunId,
+    });
+    yield* Effect.promise(() => dispatchedPromise);
+    yield* Effect.yieldNow;
+    expect(dispatchedTexts).toHaveLength(1);
+    expect(dispatchedTexts[0]).toContain("ended: completed");
+    expect(hasLaunchWakeSubscription(callerThreadId, launchedThreadId)).toBe(false);
   }),
 );

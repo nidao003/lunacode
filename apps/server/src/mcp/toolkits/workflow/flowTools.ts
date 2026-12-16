@@ -6,7 +6,7 @@ import {
   WorkflowDefinitionProblem,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { Tool, Toolkit } from "effect/ai";
+import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
@@ -91,7 +91,8 @@ const FlowListTool = Tool.make("t3_flow_list", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileWorkflowsOffAndSubagents);
 
 const FlowReadTool = Tool.make("t3_flow_read", {
   description:
@@ -118,7 +119,8 @@ const FlowReadTool = Tool.make("t3_flow_read", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileWorkflowsOffAndSubagents);
 
 const FlowValidateTool = Tool.make("t3_flow_validate", {
   description:
@@ -143,7 +145,8 @@ const FlowValidateTool = Tool.make("t3_flow_validate", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileWorkflowsOffAndSubagents);
 
 const FlowSaveTool = Tool.make("t3_flow_save", {
   description:
@@ -173,6 +176,7 @@ const FlowSaveTool = Tool.make("t3_flow_save", {
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileWorkflowsOffAndSubagents);
 
 export const FlowToolkit = Toolkit.make(FlowListTool, FlowReadTool, FlowValidateTool, FlowSaveTool);

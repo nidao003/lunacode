@@ -1338,6 +1338,12 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:luna-auto-compaction-revision:${environmentId}`),
     ),
   );
+  const lunaTokenPolicyRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-token-policy-revision:${environmentId}`),
+    ),
+  );
   const configProjectionFamily = Atom.family((environmentId: EnvironmentId) =>
     runtime
       .atom((get) =>
@@ -2257,6 +2263,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.lunaAutoCompactionGet,
       refreshTrigger: ({ environmentId }) => lunaAutoCompactionRevisionAtom(environmentId),
     }),
+    lunaTokenPolicy: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-token-policy:get",
+      tag: WS_METHODS.lunaTokenPolicyGet,
+      refreshTrigger: ({ environmentId }) => lunaTokenPolicyRevisionAtom(environmentId),
+    }),
     scheduledTasksLive: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
@@ -2756,6 +2767,14 @@ export function createServerEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId }, registry) =>
         Effect.sync(() => {
           registry.update(lunaAutoCompactionRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    updateLunaTokenPolicy: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-token-policy:update",
+      tag: WS_METHODS.lunaTokenPolicyUpdate,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaTokenPolicyRevisionAtom(environmentId), (n) => n + 1);
         }),
     }),
     resetLunaAutoCompactionFuse: createEnvironmentRpcCommand(runtime, {

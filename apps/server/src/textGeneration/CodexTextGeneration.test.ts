@@ -50,6 +50,9 @@ interface FakeCodexInput {
   exitCode?: number;
   stderr?: string;
   requireImage?: boolean;
+  forbidImage?: boolean;
+  cwdMustNotBe?: string;
+  mcpListLogFile?: string;
   requireServiceTier?: string;
   requireReasoningEffort?: string;
   forbidReasoningEffort?: boolean;
@@ -70,6 +73,9 @@ interface FakeCodexInput {
 function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
   const check = JSON.stringify({
     requireImage: input.requireImage ?? false,
+    forbidImage: input.forbidImage ?? false,
+    cwdMustNotBe: input.cwdMustNotBe ?? null,
+    mcpListLogFile: input.mcpListLogFile ?? null,
     requireServiceTier: input.requireServiceTier ?? null,
     requireReasoningEffort: input.requireReasoningEffort ?? null,
     forbidReasoningEffort: input.forbidReasoningEffort ?? false,
@@ -113,6 +119,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
               "}",
             ]),
         "if (isMcpList) {",
+        "  if (check.mcpListLogFile !== null) NodeFS.appendFileSync(check.mcpListLogFile, `${process.cwd()}\\n`);",
         '  if (typeof check.mcpServers === "number") process.exit(check.mcpServers);',
         "  process.stdout.write(JSON.stringify(check.mcpServers));",
         "  process.exit(0);",
@@ -179,6 +186,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("unexpected originator: " + process.env.CODEX_INTERNAL_ORIGINATOR_OVERRIDE, 14);',
         "}",
         'if (check.requiredCwd !== null && process.cwd() !== check.requiredCwd) fail("cannot inspect checkout", 10);',
+        'if (check.cwdMustNotBe !== null && NodeFS.realpathSync(process.cwd()) === NodeFS.realpathSync(check.cwdMustNotBe)) fail("ran inside project cwd", 17);',
         "if (check.requireCanonicalOutputPath && outputPath !== null && NodeFS.realpathSync(outputPath) !== outputPath) {",
         '  fail("output path is not canonical: " + outputPath, 16);',
         "}",
@@ -190,6 +198,7 @@ function makeFakeCodexBinary(dir: string, input: FakeCodexInput) {
         '  fail("forbidden arg: " + check.forbidArg, 9);',
         "}",
         'if (check.requireImage && !seenImage) fail("missing --image input", 2);',
+        'if (check.forbidImage && seenImage) fail("unexpected --image input", 18);',
         "if (",
         "  check.requireServiceTier !== null &&",
         '  seenServiceTier !== `service_tier="${check.requireServiceTier}"`',
@@ -567,6 +576,166 @@ it.layer(layerCodexTextGenerationTest)("CodexTextGeneration", (it) => {
           }),
       );
     }),
+  );
+
+  it.effect(
+    "suppresses AGENTS.md, runs metadata ops in an empty dir, caches mcp list, and strips images when text is present",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-codex-iso-" });
+        const mcpListLogFile = path.join(tempDir, "mcp-list.log");
+        const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+        const attachmentId = "thread-1-codex-strip-image";
+        const imagePath = path.join(attachmentsDir, `${attachmentId}.png`);
+        yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+        yield* fs.writeFile(imagePath, Buffer.from("png-bytes"));
+        const imageAttachment = {
+          type: "image" as const,
+          id: attachmentId,
+          name: "screen.png",
+          mimeType: "image/png",
+          sizeBytes: 9,
+        };
+
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: "Isolated Codex Title" }),
+            requireArg: "--config project_doc_max_bytes=0",
+            cwdMustNotBe: process.cwd(),
+            forbidImage: true,
+            mcpListLogFile,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              const first = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "[Image #1] Fix login button",
+                attachments: [imageAttachment],
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              const second = yield* textGeneration.generateThreadTitle({
+                cwd: process.cwd(),
+                message: "Second call hits mcp cache",
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              expect(first.title).toBe("Isolated Codex Title");
+              expect(second.title).toBe("Isolated Codex Title");
+            }),
+        ).pipe(Effect.ensuring(fs.remove(imagePath).pipe(Effect.ignore)));
+
+        const mcpCalls = (yield* fs.readFileString(mcpListLogFile)).trim().split("\n");
+        expect(mcpCalls).toHaveLength(1);
+      }),
+  );
+
+  it.effect("preserves --image for image-only branch naming when text is empty", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { attachmentsDir } = yield* ServerConfig.ServerConfig;
+      const attachmentId = "thread-1-codex-keep-image";
+      const imagePath = path.join(attachmentsDir, `${attachmentId}.png`);
+      yield* fs.makeDirectory(attachmentsDir, { recursive: true });
+      yield* fs.writeFile(imagePath, Buffer.from("png-bytes"));
+      yield* withFakeCodexEnv(
+        {
+          output: JSON.stringify({ branch: "fix/visual-glitch" }),
+          requireImage: true,
+          requireArg: "--config project_doc_max_bytes=0",
+        },
+        (textGeneration) =>
+          Effect.gen(function* () {
+            const generated = yield* textGeneration.generateBranchName({
+              cwd: process.cwd(),
+              message: "[Image #1]",
+              attachments: [
+                {
+                  type: "image",
+                  id: attachmentId,
+                  name: "screen.png",
+                  mimeType: "image/png",
+                  sizeBytes: 9,
+                },
+              ],
+              modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+            });
+            expect(generated.branch).toBe("fix/visual-glitch");
+          }),
+      ).pipe(Effect.ensuring(fs.remove(imagePath).pipe(Effect.ignore)));
+    }),
+  );
+
+  it.effect(
+    "clamps lightweight metadata reasoningEffort to low, runs mcp list in execCwd, and scopes non-lightweight mcp cache by cwd",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "codex-mcp-cwd-scope-" });
+        const mcpListLogFile = path.join(dir, "mcp-cwd-log.txt");
+        const repoA = path.join(dir, "repo-a");
+        const repoB = path.join(dir, "repo-b");
+        yield* fs.makeDirectory(repoA);
+        yield* fs.makeDirectory(repoB);
+
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ title: "Clamped Reasoning Title" }),
+            requireReasoningEffort: "low",
+            cwdMustNotBe: process.cwd(),
+            mcpListLogFile,
+          },
+          (textGeneration) =>
+            textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "Clamp reasoning effort for lightweight metadata",
+              modelSelection: createModelSelection(
+                ProviderInstanceId.make("codex"),
+                "gpt-5.4-mini",
+                [
+                  {
+                    id: "reasoningEffort",
+                    value: "high",
+                  },
+                ],
+              ),
+            }),
+        );
+
+        const metadataMcpCwd = (yield* fs.readFileString(mcpListLogFile)).trim().split("\n")[0];
+        expect(metadataMcpCwd).toBeDefined();
+        expect(metadataMcpCwd).not.toBe(process.cwd());
+        expect(path.basename(metadataMcpCwd!)).toBe("codex-metadata");
+
+        yield* withFakeCodexEnv(
+          {
+            output: JSON.stringify({ subject: "chore: test cwd cache", body: "" }),
+            mcpListLogFile,
+          },
+          (textGeneration) =>
+            Effect.gen(function* () {
+              yield* textGeneration.generateCommitMessage({
+                cwd: repoA,
+                branch: "main",
+                stagedSummary: "M a.ts",
+                stagedPatch: "diff --git a/a.ts b/a.ts",
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+              yield* textGeneration.generateCommitMessage({
+                cwd: repoB,
+                branch: "main",
+                stagedSummary: "M b.ts",
+                stagedPatch: "diff --git a/b.ts b/b.ts",
+                modelSelection: DEFAULT_TEST_MODEL_SELECTION,
+              });
+            }),
+        );
+
+        const loggedCwds = (yield* fs.readFileString(mcpListLogFile)).trim().split("\n");
+        expect(loggedCwds).toHaveLength(3);
+      }),
   );
 });
 

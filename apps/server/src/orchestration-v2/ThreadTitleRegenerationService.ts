@@ -242,7 +242,7 @@ const make = Effect.gen(function* () {
         : { status: "renamed" as const, title: result.title };
     }).pipe(
       Effect.retry({
-        times: input.kind.type === "initial" ? 2 : 0,
+        times: 0,
         schedule: Schedule.exponential("2 seconds"),
         while: isRetryableFailure,
       }),

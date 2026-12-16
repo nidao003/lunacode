@@ -291,9 +291,23 @@ describe("handoff budget", () => {
       nativeContextEstimate: 0,
       modelContextWindow: 32_000,
     };
-    assert.isBelow(handoffBudget(base), 16_000);
+    assert.isBelow(handoffBudget(base), 64_000);
+    assert.isAbove(handoffBudget(base), 60_000);
     assert.isBelow(handoffBudget({ ...base, nativeContextEstimate: 8_000 }), handoffBudget(base));
     assert.equal(handoffBudget({ ...base, userText: "界".repeat(30_000) }), 0);
+    // 10,000 Chinese chars (~7.5K tokens) leave usable handoff budget on 32K, 64K, and 128K windows.
+    assert.isAbove(
+      handoffBudget({ ...base, userText: "界".repeat(10_000), modelContextWindow: 32_000 }),
+      30_000,
+    );
+    assert.equal(
+      handoffBudget({ ...base, userText: "界".repeat(10_000), modelContextWindow: 64_000 }),
+      64_000,
+    );
+    assert.equal(
+      handoffBudget({ ...base, userText: "界".repeat(10_000), modelContextWindow: 128_000 }),
+      64_000,
+    );
     assert.equal(
       handoffBudget({
         ...base,
@@ -315,9 +329,23 @@ describe("handoff budget", () => {
         },
       ];
       const withImage = handoffBudget({ ...base, attachments });
-      assert.isAbove(withImage, 4_000);
+      assert.isAbove(withImage, 16_000);
       assert.isBelow(withImage, handoffBudget(base));
       assert.equal(handoffBudget({ ...base, attachments: [...attachments, ...attachments] }), 0);
+      assert.equal(
+        handoffBudget({
+          ...base,
+          tokenCap: 32_000,
+          modelContextWindow: 1_000_000,
+          userText: "x".repeat(70_000),
+          attachments,
+          providerThread: {
+            ...providerThread,
+            contextUsage: { usedTokens: 0, maxTokens: 1_000_000 },
+          },
+        }),
+        128_000,
+      );
       assert.equal(
         handoffBudget({
           ...base,
@@ -330,15 +358,15 @@ describe("handoff budget", () => {
             contextUsage: { usedTokens: 0, maxTokens: 1_000_000 },
           },
         }),
-        64_000,
+        256_000,
       );
     }
     assert.equal(handoffBudget({ ...base, tokenCap: 2_000 }), 8_000);
     // The work reserve never takes more than half of a small local window.
     for (const [modelContextWindow, nativeContextEstimate, expected] of [
-      [8_192, 0, 4_086],
-      [32_768, 0, 16_758],
-      [131_072, 50_000, 48_294],
+      [8_192, 0, 16_372],
+      [32_768, 0, 67_060],
+      [131_072, 50_000, 193_204],
     ] as const) {
       assert.equal(
         handoffBudget({ ...base, tokenCap: 64_000, modelContextWindow, nativeContextEstimate }),

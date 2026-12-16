@@ -383,6 +383,92 @@ describe("ClaudeAdapterV2 runtime query policy", () => {
     assert.equal(nonblocking({ MCP_CONNECTION_NONBLOCKING: "1" }, true), "1");
   });
 
+  it("forces ToolSearch on by default unless explicitly opted out and injects env fallback", () => {
+    for (const value of [undefined, "", "auto", "auto:10", "auto:abc", "AUTO:5"]) {
+      assert.equal(ClaudeAdapterV2.claudeToolSearchOverride(value), "true");
+    }
+    for (const value of ["false", "true", "auto:0", "auto:100"]) {
+      assert.isUndefined(ClaudeAdapterV2.claudeToolSearchOverride(value));
+    }
+
+    const toolSearchOverride = ClaudeAdapterV2.claudeToolSearchOverride(undefined);
+    const options = ClaudeAdapterV2.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-tool-search",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+      ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
+    });
+    assert.equal(
+      (options.settings as { readonly env?: Record<string, string> } | undefined)?.env
+        ?.ENABLE_TOOL_SEARCH,
+      "true",
+    );
+
+    const appThread = {
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("t"),
+      },
+    };
+    assert.equal(
+      ClaudeAdapterV2.claudeQueryEnvironment({}, appThread, undefined, false, "true")
+        .ENABLE_TOOL_SEARCH,
+      "true",
+    );
+    assert.equal(
+      ClaudeAdapterV2.claudeQueryEnvironment(
+        { ENABLE_TOOL_SEARCH: "false" },
+        appThread,
+        undefined,
+        false,
+        "true",
+      ).ENABLE_TOOL_SEARCH,
+      "false",
+    );
+  });
+
+  it("defaults delegated subagent cache TTL to 5m while preserving explicit 1h and top-level threads", () => {
+    const subagentThread = {
+      lineage: {
+        parentThreadId: ThreadId.make("parent"),
+        relationshipToParent: "subagent" as const,
+        rootThreadId: ThreadId.make("parent"),
+      },
+    };
+    const topLevelThread = {
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("root"),
+      },
+    };
+
+    assert.equal(
+      ClaudeAdapterV2.claudeQueryEnvironment({}, subagentThread, undefined)
+        .CLAUDE_CODE_PROMPT_CACHE_TTL,
+      "5m",
+    );
+    assert.equal(
+      ClaudeAdapterV2.claudeQueryEnvironment({}, subagentThread, "1h").CLAUDE_CODE_PROMPT_CACHE_TTL,
+      "1h",
+    );
+    assert.equal(
+      ClaudeAdapterV2.claudeQueryEnvironment(
+        { CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" },
+        subagentThread,
+        undefined,
+      ).CLAUDE_CODE_PROMPT_CACHE_TTL,
+      "1h",
+    );
+    assert.isUndefined(
+      ClaudeAdapterV2.claudeQueryEnvironment({}, topLevelThread, undefined)
+        .CLAUDE_CODE_PROMPT_CACHE_TTL,
+    );
+  });
+
   it("maps canonical read-only never policy to Claude dontAsk with read-only tools", () => {
     const queryPolicy = ClaudeAdapterV2.claudeRuntimeQueryPolicyForRuntimePolicy(
       ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({

@@ -74,6 +74,8 @@ import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
+import * as ServerConfig from "../../config.ts";
+import * as LunaTokenPolicyStore from "../../lunacode/tokenPolicyStore.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
 
@@ -1469,6 +1471,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
     backgroundCompaction: Effect.Effect<boolean> = Effect.succeed(false),
     attachmentsDir?: string,
+    environment: NodeJS.ProcessEnv = {},
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1529,7 +1532,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const adapter = yield* CodexAdapterV2.makeCodexAdapterV2({
         instanceId: CodexAdapterV2.CODEX_DEFAULT_INSTANCE_ID,
         settings: DEFAULT_CODEX_SETTINGS,
-        environment: {},
+        environment,
         clientFactory,
         ...(onUsageLimits ? { onUsageLimits } : {}),
         ...(models ? { models } : {}),
@@ -2818,6 +2821,250 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect(
+    "adds t3-tool-exposure deferred-proxy to t3-code when enabled while leaving t3-code-direct intact",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "launch-mcp-deferred-proxy";
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-proxy"),
+          threadId: ThreadId.make(`thread-${scenario}`),
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer secret-codex-proxy",
+          browserToolsAvailable: false,
+          tools: {
+            servers: [],
+            disabledSkills: [],
+            disabledAgentMcpServers: [],
+            fingerprint: "proxy",
+          },
+        });
+        const requests: Array<{ readonly config: Record<string, unknown> }> = [];
+        const preamble = codexReplayPreamble({
+          nativeThreadId: "launch-mcp-proxy-thread",
+          nativeTurnId: "unused",
+          prompt: "unused",
+        });
+        yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [
+              ...preamble.slice(0, 3),
+              {
+                type: "expect_outbound",
+                label: "config/read",
+                frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+              },
+              {
+                type: "emit_inbound",
+                label: "config/read",
+                frame: { id: 2, result: { config: { mcp_servers: {} }, origins: {} } },
+              },
+              ...preamble.slice(3, 5).map((entry) => withReplayRequestId(entry, 3)),
+            ],
+          }),
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              if (method === "thread/start") {
+                requests.push(params as { readonly config: Record<string, unknown> });
+              }
+            }),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          { LUNACODE_CODEX_DEFERRED_PROXY_MCP: "1" },
+        );
+        assert.equal(requests.length, 1);
+        assert.deepEqual(requests[0]!.config["mcp_servers.t3-code"], {
+          url: "http://127.0.0.1:43123/mcp",
+          tool_timeout_sec: 3_900,
+          http_headers: {
+            Authorization: "Bearer secret-codex-proxy",
+            "t3-tool-exposure": "deferred-proxy",
+          },
+          disabled_tools: ["t3_thread_wait", "delegate_task"],
+        });
+        assert.deepEqual(requests[0]!.config["mcp_servers.t3-code-direct"], {
+          url: "http://127.0.0.1:43123/mcp",
+          tool_timeout_sec: 3_900,
+          http_headers: {
+            Authorization: "Bearer secret-codex-proxy",
+            "t3-direct-tools": "1",
+          },
+          enabled_tools: ["t3_thread_wait", "delegate_task"],
+          omit_tools_from: ["code_mode", "deferred"],
+        });
+
+        const proxyContext = yield* CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "launch-mcp-proxy-thread",
+          codexInput: [{ type: "text", text: "Check tools", text_elements: [] }],
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          hasT3Mcp: true,
+          deferredProxyMcp: true,
+        });
+        assert.include(proxyContext.additionalContext?.t3_code_tools?.value ?? "", "tool_search");
+        assert.notInclude(
+          proxyContext.additionalContext?.t3_code_tools?.value ?? "",
+          "preview_status",
+        );
+        assert.notInclude(
+          proxyContext.additionalContext?.t3_code_tools?.value ?? "",
+          "T3 Code browser",
+        );
+
+        const plainDefault = yield* CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "default-browser-off",
+          codexInput: [{ type: "text", text: "Check default", text_elements: [] }],
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          hasT3Mcp: true,
+        });
+        assert.isUndefined(plainDefault.additionalContext?.t3_code_tools);
+
+        const subagentContext = yield* CodexAdapterV2.buildCodexTurnStartParams({
+          nativeThreadId: "subagent-thread",
+          codexInput: [{ type: "text", text: "Run check", text_elements: [] }],
+          runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+          modelSelection: CODEX_TEST_MODEL_SELECTION,
+          hasT3Mcp: true,
+          subagent: true,
+          deferredProxyMcp: true,
+        });
+        const subagentBytes = Buffer.byteLength(
+          Object.values(subagentContext.additionalContext ?? {})
+            .map((entry) => entry.value)
+            .join(""),
+          "utf8",
+        );
+        assert.isBelow(subagentBytes, 1_500);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "pins deferredProxyMcp on thread load so toggling the policy mid-session takes effect next thread",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "pin-deferred-proxy-mcp";
+        const nativeThreadId = "pin-proxy-native-thread";
+        const nativeTurnId = "pin-proxy-turn";
+        const prompt = "Check pinned proxy";
+        const fs = yield* FileSystem.FileSystem;
+        const tmpDir = yield* fs.makeTempDirectoryScoped();
+        const policyLayer = LunaTokenPolicyStore.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), tmpDir)),
+          Layer.provide(NodeServices.layer),
+        );
+        yield* Effect.gen(function* () {
+          const policyStore = yield* LunaTokenPolicyStore.LunaTokenPolicyService;
+          yield* policyStore.update({ codexDeferredProxyMcp: true });
+          yield* (yield* McpProviderSessions.McpProviderSessions).set({
+            environmentId: EnvironmentId.make("environment-codex-pin"),
+            threadId: ThreadId.make(`thread-${scenario}`),
+            providerSessionId: `provider-session-${scenario}`,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            endpoint: "http://127.0.0.1:43123/mcp",
+            authorizationHeader: "Bearer secret-codex-pin",
+            browserToolsAvailable: false,
+            tools: {
+              servers: [],
+              disabledSkills: [],
+              disabledAgentMcpServers: [],
+              fingerprint: "pin",
+            },
+          });
+          const methods: Array<string> = [];
+          const turnStartParamsList: Array<{
+            readonly additionalContext?: { readonly t3_code_tools?: { readonly value?: string } };
+          }> = [];
+          const expectedTurnStartParams = yield* CodexAdapterV2.buildCodexTurnStartParams({
+            nativeThreadId,
+            codexInput: [{ type: "text", text: prompt, text_elements: [] }],
+            runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+            hasT3Mcp: true,
+            agentFeedback: "off",
+            browserToolsAvailable: false,
+            deviceToolsAvailable: false,
+            deferredProxyMcp: true,
+          });
+          const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt }).map(
+            (entry) =>
+              entry.type === "expect_outbound" && entry.label === "turn/start"
+                ? {
+                    ...entry,
+                    frame: {
+                      ...(entry.frame as Record<string, unknown>),
+                      params: {
+                        ...expectedTurnStartParams,
+                        input: [{ type: "text", text: prompt }],
+                      },
+                    },
+                  }
+                : entry,
+          );
+          const harness = yield* makeCodexReplayHarness(
+            makeCodexReplayTranscript({
+              scenario,
+              entries: [
+                ...preamble,
+                {
+                  type: "emit_inbound",
+                  frame: {
+                    method: "turn/completed",
+                    params: {
+                      threadId: nativeThreadId,
+                      turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                    },
+                  },
+                },
+              ],
+            }),
+            () => Effect.void,
+            (method, params) =>
+              Effect.sync(() => {
+                methods.push(method);
+                if (method === "turn/start") {
+                  turnStartParamsList.push(
+                    params as {
+                      readonly additionalContext?: {
+                        readonly t3_code_tools?: { readonly value?: string };
+                      };
+                    },
+                  );
+                }
+              }),
+          );
+          // Flip policy mid-session AFTER thread/start pinned deferredProxyMcp=true.
+          yield* policyStore.update({ codexDeferredProxyMcp: false });
+          yield* harness.runtime.startTurn(
+            makeCodexTestTurnInput({
+              threadId: harness.threadId,
+              providerThread: harness.providerThread,
+              now: yield* DateTime.now,
+              attemptId: RunAttemptId.make("pin-proxy-attempt"),
+              text: prompt,
+            }),
+          );
+          yield* harness.firstTerminal;
+          // No in-place thread/resume reload occurred; pinned deferred-proxy instruction remains active.
+          assert.isFalse(methods.includes("thread/resume"));
+          assert.include(
+            turnStartParamsList[0]?.additionalContext?.t3_code_tools?.value ?? "",
+            "tool_search",
+          );
+        }).pipe(Effect.provide(policyLayer));
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("adds the user's MCP servers and skill switches as their own config keys", () =>
     Effect.gen(function* () {
       const scenario = "user-mcp-servers";
@@ -3903,6 +4150,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection,
         hasT3Mcp: true,
+        browserToolsAvailable: true,
         cyberAccess: { defaultProgram: "daybreakBlue" },
       });
       assert.include(
@@ -4045,6 +4293,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         hasT3Mcp: true,
+        browserToolsAvailable: true,
       });
       const entries = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt: "work" }).map(
         (entry) =>
@@ -11947,6 +12196,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
               modelSelection: CODEX_TEST_MODEL_SELECTION,
               hasT3Mcp: true,
+              browserToolsAvailable: true,
             }),
             (params): CodexReplay.CodexAppServerReplayEntry => ({
               type: "expect_outbound",

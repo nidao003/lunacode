@@ -143,4 +143,42 @@ describe("billable native turn usage", () => {
       ),
     ).toMatchObject({ usageStatus: "complete", inputTokens: 9, outputTokens: 5 });
   });
+
+  it("extracts and aggregates 5m and 1h cache creation tiers across segments", () => {
+    expect(
+      normalizeClaudeTurnTokenUsage(
+        {
+          subtype: "success",
+          usage: {
+            input_tokens: 50,
+            cache_read_input_tokens: 100,
+            cache_creation_input_tokens: 300,
+            cache_creation: {
+              ephemeral_5m_input_tokens: 200,
+              ephemeral_1h_input_tokens: 100,
+            },
+            output_tokens: 40,
+          },
+        },
+        false,
+        "completed",
+        [
+          {
+            input_tokens: 10,
+            cache_creation_input_tokens: 50,
+            cache_creation: {
+              ephemeral_5m_input_tokens: 50,
+              ephemeral_1h_input_tokens: 0,
+            },
+            output_tokens: 5,
+          },
+        ],
+      ),
+    ).toMatchObject({
+      usageStatus: "complete",
+      cacheCreationTokens: 350,
+      cacheCreation5mTokens: 250,
+      cacheCreation1hTokens: 100,
+    });
+  });
 });

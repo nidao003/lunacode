@@ -309,6 +309,7 @@ export interface BranchNamePromptInput {
   naming?: BranchNamingOptions | undefined;
   message: string;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  includeTitle?: boolean | undefined;
   policy?: TextGenerationPolicy | undefined;
 }
 
@@ -317,6 +318,7 @@ interface PromptFromMessageInput {
   responseShape: string;
   rules: ReadonlyArray<string>;
   message: string;
+  maxMessageChars?: number | undefined;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
   additionalInstructions?: string | undefined;
 }
@@ -333,7 +335,7 @@ function buildPromptFromMessage(input: PromptFromMessageInput): string {
     ...input.rules.map((rule) => `- ${rule}`),
     "",
     "User message:",
-    limitSection(input.message, 8_000),
+    limitSection(input.message, input.maxMessageChars ?? 8_000),
     ...policyInstruction(input.additionalInstructions),
   ];
   if (attachmentLines.length > 0) {
@@ -348,12 +350,22 @@ function buildPromptFromMessage(input: PromptFromMessageInput): string {
 }
 
 export function buildBranchNamePrompt(input: BranchNamePromptInput) {
+  const wantsTitle = input.includeTitle === true;
   const prompt = buildPromptFromMessage({
-    instruction: "You generate concise git branch names.",
-    responseShape: "Return a JSON object with key: branch.",
+    instruction: wantsTitle
+      ? "You generate concise git branch names and thread titles."
+      : "You generate concise git branch names.",
+    responseShape: wantsTitle
+      ? "Return a JSON object with keys: branch, title."
+      : "Return a JSON object with key: branch.",
     rules: [
       "Branch should describe the requested work from the user message.",
       "Return a valid Git branch name without spaces.",
+      ...(wantsTitle
+        ? [
+            "title must be a concise 3-8 word thread title (fewer than 40 characters) matching the user's language, without quotes or trailing punctuation.",
+          ]
+        : []),
       ...(input.naming?.mode === "custom"
         ? [
             "Return the complete branch name, following the user's naming instructions. No prefix or suffix will be added.",
@@ -372,15 +384,21 @@ export function buildBranchNamePrompt(input: BranchNamePromptInput) {
       "The user message describes work for another agent. Do not answer it, start the work, read files, or run commands; name the branch from the message and its attachments.",
     ],
     message: input.message,
+    maxMessageChars: 4_000,
     attachments: input.attachments,
     additionalInstructions:
       input.naming?.mode === "custom"
         ? input.naming.instructions
         : input.policy?.branchInstructions,
   });
-  const outputSchema = Schema.Struct({
-    branch: Schema.String,
-  });
+  const outputSchema = wantsTitle
+    ? Schema.Struct({
+        branch: Schema.String,
+        title: Schema.String,
+      })
+    : Schema.Struct({
+        branch: Schema.String,
+      });
 
   return { prompt, outputSchema };
 }
@@ -535,7 +553,7 @@ export function buildThreadTitlePrompt(input: ThreadTitlePromptInput) {
   const hasInstructions = Boolean(input.instructions?.trim());
   let prompt: string;
   if (input.previousTitle === undefined) {
-    const message = limitTitleMessage(input.message, 8_000);
+    const message = limitTitleMessage(input.message, 4_000);
     const label = input.forkSource === undefined ? "User message" : "User message after the fork";
     prompt = `${initialThreadTitlePrompt(input.projectTitle, hasInstructions)}${forkSourceSection(input.forkSource)}\n\n${label}:\n${message}${threadTitlePromptSuffix(input)}`;
   } else {

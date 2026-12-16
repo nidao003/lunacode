@@ -197,6 +197,7 @@ import {
   resolveClaudeSdkExecutablePath,
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
+import * as LunaTokenPolicyStore from "../../lunacode/tokenPolicyStore.ts";
 import {
   hasClaudeSkillMention,
   planClaudeSkillDispatch,
@@ -249,6 +250,7 @@ import {
 } from "../../provider/claudeUsageLimits.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
+  buildSubagentOrchestrationInstructions,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
@@ -2665,39 +2667,46 @@ function claudeLiveSelectionFlagSettings(
 }
 
 // A delegated child is its own SDK session, so Claude Code gives it the main-conversation cache
-// TTL. When the user sets Claude's subagentPromptCacheTtl, the child follows it like a native
-// subagent would. A resumed session's first request otherwise goes out before its MCP servers
-// connect, and Claude Code tells the agent they disconnected. Explicit instance values still win.
+// TTL. Unless explicitly configured, align delegated subagents to native 5m cache writes rather than
+// inheriting the main session 1h write tier. A resumed session's first request otherwise goes out
+// before its MCP servers connect, and Claude Code tells the agent they disconnected. Explicit instance values still win.
 export function claudeQueryEnvironment(
   environment: NodeJS.ProcessEnv,
   appThread: Pick<OrchestrationV2AppThread, "lineage">,
-  subagentPromptCacheTtl: "5m" | "1h" | undefined,
+  subagentPromptCacheTtl: "5m" | "1h" | "inherit" | undefined,
   resume = false,
+  toolSearchOverride?: "true" | undefined,
 ): NodeJS.ProcessEnv {
   const promptCacheTtl =
     appThread.lineage.relationshipToParent === "subagent" &&
-    subagentPromptCacheTtl !== undefined &&
     environment.CLAUDE_CODE_PROMPT_CACHE_TTL === undefined
-      ? subagentPromptCacheTtl
+      ? subagentPromptCacheTtl === "inherit"
+        ? undefined
+        : (subagentPromptCacheTtl ?? "5m")
       : undefined;
   const blockingMcpConnect = resume && environment.MCP_CONNECTION_NONBLOCKING === undefined;
-  if (promptCacheTtl === undefined && !blockingMcpConnect) {
+  const injectToolSearch =
+    toolSearchOverride === "true" && environment.ENABLE_TOOL_SEARCH === undefined;
+  if (promptCacheTtl === undefined && !blockingMcpConnect && !injectToolSearch) {
     return environment;
   }
   return {
     ...environment,
     ...(promptCacheTtl === undefined ? {} : { CLAUDE_CODE_PROMPT_CACHE_TTL: promptCacheTtl }),
     ...(blockingMcpConnect ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
+    ...(injectToolSearch ? { ENABLE_TOOL_SEARCH: "true" } : {}),
   };
 }
 
 // Claude Code's auto tool search sends every MCP schema in full while they fit under a share of the
-// context window, which T3's tools do on 1M models. auto:0 already means on and auto:100 off.
-function claudeToolSearchOverride(value: string | undefined): "true" | undefined {
-  if (value === undefined) return undefined;
-  if (value === "auto") return "true";
-  if (!value.startsWith("auto:")) return undefined;
-  const percent = parseClaudeInteger(value.slice("auto:".length));
+// context window, which T3's tools do on 1M models. Force ToolSearch on by default unless the
+// user explicitly opts out ("false", "auto:0", "auto:100", etc.).
+export function claudeToolSearchOverride(value: string | undefined): "true" | undefined {
+  if (value === undefined) return "true";
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "" || normalized === "auto") return "true";
+  if (!normalized.startsWith("auto:")) return undefined;
+  const percent = parseClaudeInteger(normalized.slice("auto:".length));
   // Claude Code treats an unparsable auto:N as auto, and clamps N to 0..100.
   if (Number.isNaN(percent)) return "true";
   const clamped = Math.min(100, Math.max(0, percent));
@@ -2851,8 +2860,13 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  /** Delegated subagents receive compact orchestration instructions instead of the full top-level bundle. */
+  readonly subagent?: boolean;
+  readonly defaultEffortOverride?: "off" | "medium" | undefined;
 }): ClaudeAgentSdkQueryOptions {
-  const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
+  const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog, {
+    defaultEffortOverride: input.defaultEffortOverride,
+  });
   const {
     // claudeLaunchArgDirectories reads every --add-dir into additionalDirectories.
     "add-dir": _launchArgAddDir,
@@ -2944,6 +2958,27 @@ export function makeClaudeQueryOptions(input: {
     input.mcpServers !== undefined && input.browserToolsAvailable === true;
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
+  const isSubagent = input.subagent === true;
+  const runtimeInstructions = buildRuntimeInstructions({
+    harness: "Claude Code",
+    agentFeedback,
+    ...(isSubagent ? { pullRequestLinking: false } : {}),
+    runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
+  });
+  const mcpInstructions =
+    input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
+      ? ""
+      : isSubagent
+        ? buildSubagentOrchestrationInstructions({
+            browser: browserInstructions,
+            device: deviceInstructions,
+            backgroundWait: true,
+          })
+        : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
+          CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
+          CLAUDE_SEND_TO_USER_INSTRUCTIONS +
+          (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
+          (deviceInstructions ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n` : "");
   const options: ClaudeAgentSdkQueryOptions = {
     model: compiledSelection.apiModelId,
     // T3 names threads; a supplied title skips Claude's redundant naming request.
@@ -2996,23 +3031,7 @@ export function makeClaudeQueryOptions(input: {
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
-      append: [
-        buildRuntimeInstructions({
-          harness: "Claude Code",
-          agentFeedback,
-          runtimePolicy: { cwd: input.cwd, workspace: input.workspace },
-        }) +
-          (input.mcpServers?.[CLAUDE_T3_MCP_SERVER] === undefined
-            ? ""
-            : T3_CODE_ORCHESTRATION_INSTRUCTIONS +
-              CLAUDE_BACKGROUND_WAIT_INSTRUCTIONS +
-              CLAUDE_SEND_TO_USER_INSTRUCTIONS +
-              (browserInstructions ? `\n${CLAUDE_BROWSER_INSTRUCTIONS}\n` : "") +
-              (deviceInstructions
-                ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
-                : "")),
-        ...launchAppendSystemPrompt,
-      ].join("\n\n"),
+      append: [runtimeInstructions + mcpInstructions, ...launchAppendSystemPrompt].join("\n\n"),
     },
     ...(deviceInstructions || browserInstructions || input.onStop !== undefined
       ? {
@@ -6735,6 +6754,14 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const lunaTokenPolicy = yield* Effect.serviceOption(LunaTokenPolicyStore.LunaTokenPolicyService);
+  const readLunaTokenPolicy = Effect.gen(function* () {
+    if (Option.isNone(lunaTokenPolicy)) return undefined;
+    return yield* lunaTokenPolicy.value.get().pipe(Effect.orElseSucceed(() => undefined));
+  });
+  const readDefaultEffortOverride = readLunaTokenPolicy.pipe(
+    Effect.map((policy) => policy?.defaultReasoningEffortOverride),
+  );
   const { attachmentsDir, fileSystem, path, random, idAllocator, queryRunner } = adapterOptions;
   const loadModelCatalog = (
     adapterOptions.modelCatalog ?? Effect.succeed(BUNDLED_CLAUDE_MODEL_CATALOG)
@@ -6791,6 +6818,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
         adapterOptions.environment.CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL,
       );
       if (Option.isSome(fromEnvironment)) return fromEnvironment.value;
+      const policy = yield* readLunaTokenPolicy;
+      if (policy !== undefined) return policy.claudeSubagentCacheTtl;
       const resolved = yield* Effect.tryPromise({
         try: () =>
           resolveClaudeSettings({
@@ -6858,6 +6887,11 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
   });
   const resolveToolSearchOverride = Effect.fn("ClaudeAdapterV2.resolveToolSearchOverride")(
     function* (cwd: string | null, launchArgSettings: ClaudeSdkSettings | undefined) {
+      const policy = yield* readLunaTokenPolicy;
+      if (policy?.claudeForceToolSearch === false) {
+        const launchValue = launchArgSettings?.env?.ENABLE_TOOL_SEARCH;
+        return launchValue === "true" ? "true" : undefined;
+      }
       const launchValue = launchArgSettings?.env?.ENABLE_TOOL_SEARCH;
       if (typeof launchValue === "string") return claudeToolSearchOverride(launchValue);
       const { readEnv } = yield* readSettingsSnapshot(cwd, launchArgSettings);
@@ -15196,6 +15230,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const continuationSelection = compileClaudeModelSelection(
               turnInput.modelSelection,
               yield* routedCatalogFor(existing),
+              { defaultEffortOverride: yield* readDefaultEffortOverride },
             );
             yield* awaitSelectionApply;
             if (
@@ -15269,7 +15304,10 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             turnInput.runtimePolicy.cwd,
             launchArgSettings,
           );
-          let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
+          const defaultEffortOverride = yield* readDefaultEffortOverride;
+          let compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog, {
+            defaultEffortOverride,
+          });
           yield* awaitSelectionApply;
           // Once an update replaces the running CLI, a model other than the one
           // it started with moves to the new CLI unless background work is active.
@@ -15348,7 +15386,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               turnInput.runtimePolicy.cwd,
               launchArgSettings,
             );
-            compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog);
+            compiledSelection = compileClaudeModelSelection(turnInput.modelSelection, catalog, {
+              defaultEffortOverride,
+            });
           }
 
           // Read before closing the live process so a bad path leaves it running.
@@ -15430,6 +15470,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 ? yield* resolveSubagentPromptCacheTtl(turnInput.runtimePolicy.cwd)
                 : undefined,
               shouldResume,
+              toolSearchOverride,
             ),
             tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
@@ -15440,6 +15481,8 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               : { mcpServers: mcpOverrides.mcpServers }),
             browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
+            subagent: isDelegatedAppThread(turnInput.appThread),
+            defaultEffortOverride,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}
@@ -15829,9 +15872,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               pdfBudgets.get(nativeThreadId)!,
               persistAttachmentBudget(nativeThreadId),
             );
+            const defaultEffortOverride = yield* readDefaultEffortOverride;
             const promptText = applyClaudePromptEffortPrefix(
               turnInput.message.text,
-              compileClaudeModelSelection(turnInput.modelSelection, modelCatalog).promptEffort,
+              compileClaudeModelSelection(turnInput.modelSelection, modelCatalog, {
+                defaultEffortOverride,
+              }).promptEffort,
             );
             const appContext = turnInput.appContext ?? [];
             const delivered = deliveredAppContext.get(nativeThreadId);
@@ -16481,6 +16527,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               persistAttachmentBudget(existing.nativeThreadId),
             );
             yield* awaitSelectionApply;
+            const defaultEffortOverride = yield* readDefaultEffortOverride;
             // A selection sent with the steer applies to the running turn when the live process can switch to it.
             const steerSelection =
               turnInput.modelSelection === undefined
@@ -16488,6 +16535,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 : compileClaudeModelSelection(
                     turnInput.modelSelection,
                     yield* routedCatalogFor(existing),
+                    { defaultEffortOverride },
                   );
             const liveSteerSelection =
               steerSelection !== undefined &&
@@ -16502,7 +16550,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                 turnInput.message.text,
                 (
                   liveSteerSelection ??
-                  compileClaudeModelSelection(currentTurn.input.modelSelection, modelCatalog)
+                  compileClaudeModelSelection(currentTurn.input.modelSelection, modelCatalog, {
+                    defaultEffortOverride,
+                  })
                 ).promptEffort,
               ),
               attachments: turnInput.message.attachments,
@@ -16883,6 +16933,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const selection = compileClaudeModelSelection(
               prepareInput.modelSelection,
               yield* routedCatalogFor(live),
+              { defaultEffortOverride: yield* readDefaultEffortOverride },
             );
             if (
               live.pendingSelection !== undefined ||
@@ -17343,6 +17394,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             const selection = compileClaudeModelSelection(
               modelSelection,
               yield* routedCatalogFor(live),
+              { defaultEffortOverride: yield* readDefaultEffortOverride },
             );
             if (
               live.selection.queryIdentity === selection.queryIdentity ||

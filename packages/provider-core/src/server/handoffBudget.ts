@@ -13,10 +13,11 @@ import { withMessageSenderNote } from "@t3tools/contracts";
 import * as Config from "effect/Config";
 
 export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
-const HANDOFF_BYTE_CAP = 64_000;
+const MAX_HANDOFF_TOKEN_CAP = 64_000;
+const BYTES_PER_HANDOFF_TOKEN = 4;
 export const handoffTokenCapConfig = Config.Int("T3CODE_CONTEXT_HANDOFF_TOKEN_CAP").pipe(
   Config.withDefault(DEFAULT_HANDOFF_TOKEN_CAP),
-  Config.map((value) => Math.max(1_024, Math.min(HANDOFF_BYTE_CAP, value))),
+  Config.map((value) => Math.max(1_024, Math.min(MAX_HANDOFF_TOKEN_CAP, value))),
 );
 
 // Only accepted roots with matching native identity count; row reuse must not revive old usage.
@@ -107,10 +108,11 @@ export function estimateTextTokens(text: string): number {
 }
 
 export function handoffByteCap(tokenCap: number): number {
-  return Math.min(HANDOFF_BYTE_CAP, tokenCap * 4);
+  const clampedTokens = Math.max(1_024, Math.min(MAX_HANDOFF_TOKEN_CAP, tokenCap));
+  return clampedTokens * BYTES_PER_HANDOFF_TOKEN;
 }
 
-// One UTF-8 byte per remaining token keeps the native context window reservation pessimistic.
+// Compute all headroom in tokens, then convert remaining budget to UTF-8 bytes at the end.
 export function handoffBudget(input: {
   readonly tokenCap: number;
   readonly userText: string;
@@ -126,18 +128,17 @@ export function handoffBudget(input: {
     usage?.autoCompactThreshold ?? Infinity,
   );
   const native = usage?.usedTokens ?? input.nativeContextEstimate;
-  const current =
-    Buffer.byteLength(JSON.stringify(input.userText)) + attachmentTokenAllowance(input.attachments);
+  const currentTokens =
+    estimateTextTokens(JSON.stringify(input.userText)) +
+    attachmentTokenAllowance(input.attachments);
   // A measured native session keeps compacting on its own, so it needs room for one turn, not a
   // quarter of its window. Small windows would otherwise reserve all of themselves for work.
   const workReserve = Math.min(
     Math.max(16_000, usage == null ? Math.ceil(window / 4) : 0),
     Math.ceil(window / 2),
   );
-  return Math.max(
-    0,
-    Math.min(handoffByteCap(input.tokenCap), window - native - current - workReserve),
-  );
+  const remainingTokens = Math.max(0, window - native - currentTokens - workReserve);
+  return Math.min(handoffByteCap(input.tokenCap), remainingTokens * BYTES_PER_HANDOFF_TOKEN);
 }
 
 const HANDOFF_COMMAND_OUTPUT_CHARS = 2_000;

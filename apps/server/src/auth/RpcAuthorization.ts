@@ -157,6 +157,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.lunaDiscussionsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.lunaDiscussionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.lunaAutoCompactionGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaTokenPolicyGet]: AuthOrchestrationReadScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
   // Delivery logs hold request bodies, so they need the same scope as the URL.

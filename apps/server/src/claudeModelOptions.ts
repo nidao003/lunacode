@@ -32,6 +32,9 @@ export interface CompiledClaudeModelSelection {
 export function compileClaudeModelSelection(
   selection: ModelSelection,
   catalog: ClaudeModelCatalog = BUNDLED_CLAUDE_MODEL_CATALOG,
+  options?: {
+    readonly defaultEffortOverride?: "off" | "medium" | undefined;
+  },
 ): CompiledClaudeModelSelection {
   const capabilities = getClaudeCatalogModelCapabilities(catalog, selection.model);
   const descriptors = getProviderOptionDescriptors({
@@ -41,7 +44,17 @@ export function compileClaudeModelSelection(
   const supportsBoolean = (id: string) =>
     descriptors.some((descriptor) => descriptor.type === "boolean" && descriptor.id === id);
   const rawEffort = getModelSelectionStringOptionValue(selection, "effort");
-  const resolvedEffort = resolveClaudeCatalogEffort(catalog, selection.model, rawEffort);
+  const effortDescriptor = descriptors.find(
+    (descriptor) => descriptor.type === "select" && descriptor.id === "effort",
+  );
+  const effectiveRawEffort =
+    rawEffort ??
+    (options?.defaultEffortOverride === "medium" &&
+    effortDescriptor?.type === "select" &&
+    effortDescriptor.options.some((candidate) => candidate.id === "medium")
+      ? "medium"
+      : undefined);
+  const resolvedEffort = resolveClaudeCatalogEffort(catalog, selection.model, effectiveRawEffort);
   const effort = normalizeClaudeCatalogEffort(catalog, resolvedEffort, selection.model);
   const fastMode = supportsBoolean("fastMode")
     ? (getModelSelectionBooleanOptionValue(selection, "fastMode") ?? false)
@@ -58,7 +71,7 @@ export function compileClaudeModelSelection(
     ...(typeof ultracode === "boolean" ? { ultracode } : {}),
   };
   const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
-  const promptEffort = resolvePromptInjectedEffort(capabilities, rawEffort) ?? undefined;
+  const promptEffort = resolvePromptInjectedEffort(capabilities, effectiveRawEffort) ?? undefined;
   // An alias the catalog routes a built-in model to is Claude Code's own and is not pinned.
   const pinnedAlias =
     CLAUDE_CODE_MODEL_ALIASES.has(apiModelId) &&

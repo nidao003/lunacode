@@ -331,6 +331,78 @@ export function LunaContextInspectorDialog({
                 </div>
               </div>
 
+              {telemetry.prefixExposure || telemetry.cacheDiagnostics ? (
+                <div className="space-y-2 rounded-lg border border-border/60 bg-muted/15 p-3 text-xs">
+                  {telemetry.prefixExposure ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-medium text-foreground">上下文暴露分层：</span>
+                        <span className="text-muted-foreground">
+                          {telemetry.prefixExposure.deferredModeLabel}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 font-mono text-2xs tabular-nums">
+                        <span className="text-foreground">
+                          已计入前缀{" "}
+                          {formatTokenCompact(telemetry.prefixExposure.prefixIncludedTokens)}
+                        </span>
+                        <span className="text-success">
+                          延迟加载未计入{" "}
+                          {telemetry.prefixExposure.deferredModeActive
+                            ? `~${formatTokenCompact(telemetry.prefixExposure.deferredUnbilledEstimateTokens)}`
+                            : "0"}
+                        </span>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {telemetry.cacheDiagnostics ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2">
+                      <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                        <span>
+                          缓存写入 5m / 1h：
+                          <span className="ml-1 font-mono text-foreground tabular-nums">
+                            {formatTokenCompact(
+                              telemetry.cacheDiagnostics.cacheCreation5mTokens,
+                            )} /{" "}
+                            {formatTokenCompact(telemetry.cacheDiagnostics.cacheCreation1hTokens)}
+                          </span>
+                        </span>
+                        {telemetry.cacheDiagnostics.totalCacheCreationTokens > 0 &&
+                        telemetry.cacheDiagnostics.cacheCreation5mTokens === 0 &&
+                        telemetry.cacheDiagnostics.cacheCreation1hTokens === 0 ? (
+                          <span className="font-mono text-foreground tabular-nums">
+                            （总写入{" "}
+                            {formatTokenCompact(
+                              telemetry.cacheDiagnostics.totalCacheCreationTokens,
+                            )}
+                            ）
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="font-mono text-2xs text-success tabular-nums">
+                        缓存读取省费 ~$
+                        {telemetry.cacheDiagnostics.estimatedCacheSavingsUsd.toFixed(4)}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {telemetry.cacheDiagnostics?.subagent1hWriteWarning ? (
+                    <div className="rounded-md border border-warning/40 bg-warning-surface px-2.5 py-1.5 text-warning-foreground">
+                      子进程预警：检测到当前子线程存在 1h 缓存写入（2.0x 溢价），建议在「Token
+                      成本治理中心」保持子进程 TTL 为 5m。
+                    </div>
+                  ) : null}
+
+                  {telemetry.cacheDiagnostics?.lowHitRateWarning ? (
+                    <div className="rounded-md border border-warning/40 bg-warning-surface px-2.5 py-1.5 text-warning-foreground">
+                      缓存命中率偏低（低于
+                      40%）：请检查是否在会话中途频繁切换工具能力或修改系统前导。
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               <details className="text-xs text-muted-foreground">
                 <summary className="cursor-pointer select-none hover:text-foreground">
                   查看当前参考单价 · 美元 / 1M tokens（订阅额度另计，不代表实际扣费）

@@ -1,3 +1,4 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -40,6 +41,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const CODEX_TIMEOUT_MS = 180_000;
 const CODEX_MCP_LIST_TIMEOUT_MS = 10_000;
+const CODEX_MCP_LIST_CACHE_TTL_MS = 30_000;
 // Plugins/apps add MCP servers; use trailing config overrides because --disable loses to user -c flags.
 // Codex also reads the legacy connectors key for apps.
 const CODEX_NO_PLUGIN_ARGS = [
@@ -109,6 +111,10 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   const commandSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serverConfig = yield* Effect.service(ServerConfig.ServerConfig);
   const resolvedEnvironment = environment ?? process.env;
+  const mcpListCache = new Map<
+    string,
+    { readonly servers: ReadonlyArray<string>; readonly expiresAtMs: number }
+  >();
 
   const readStreamAsString = <E>(
     operation: string,
@@ -212,6 +218,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     readonly env: NodeJS.ProcessEnv;
     readonly launchArgs: ReadonlyArray<string>;
   }) {
+    const homeDir = yield* HostProcess.HomeDirectory;
+    const codexHome = input.env.CODEX_HOME ?? path.join(homeDir, ".codex");
+    const configStat = yield* fileSystem
+      .stat(path.join(codexHome, "config.toml"))
+      .pipe(Effect.orElseSucceed(() => null));
+    const configFingerprint =
+      configStat === null
+        ? "missing"
+        : `${Option.getOrUndefined(configStat.mtime)?.getTime() ?? 0}:${String(configStat.size)}`;
+    const cacheKey = `${input.binary}\0${input.launchArgs.join("\0")}\0${codexHome}\0${input.cwd}\0${configFingerprint}`;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const cached = mcpListCache.get(cacheKey);
+    if (cached !== undefined && cached.expiresAtMs > nowMs) {
+      return cached.servers;
+    }
+
     const failed = (reason: string, cause?: unknown) =>
       Effect.logWarning("codex mcp list failed; text generation stops", { reason }).pipe(
         Effect.andThen(
@@ -257,7 +279,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     const servers = yield* decodeCodexMcpServers(listed.value.stdout).pipe(
       Effect.catch((cause) => failed("decode", cause)),
     );
-    return servers.filter((server) => server.enabled).map((server) => server.name);
+    const enabledNames = servers.filter((server) => server.enabled).map((server) => server.name);
+    mcpListCache.set(cacheKey, {
+      servers: enabledNames,
+      expiresAtMs: (yield* Clock.currentTimeMillis) + CODEX_MCP_LIST_CACHE_TTL_MS,
+    });
+    return enabledNames;
   });
 
   const runCodexJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
@@ -273,6 +300,20 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     TextGenerationError,
     S["DecodingServices"]
   > {
+    const isLightweightMetadata =
+      !investigate &&
+      (operation === "generateThreadTitle" ||
+        operation === "generateBranchName" ||
+        operation === "generateTranscriptionPostProcessing");
+    const metadataDirectory = path.join(serverConfig.providerStatusCacheDir, "codex-metadata");
+    const execCwd = isLightweightMetadata
+      ? yield* fileSystem.makeDirectory(metadataDirectory, { recursive: true }).pipe(
+          Effect.as(metadataDirectory),
+          Effect.mapError((cause) =>
+            normalizeCliError("codex", operation, cause, "Failed to create metadata directory"),
+          ),
+        )
+      : cwd;
     const imagePaths = yield* materializeImageAttachments(attachments);
     const schemaJson = yield* encodeJsonForOperation(
       operation,
@@ -315,11 +356,12 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       // The selection's options were chosen for the requested model and may not fit a fallback.
       const fellBack = matchedModel === undefined && model !== requestedModel;
       const launchArgs = resolveCodexLaunchArgs(effectiveConfig.launchArgs, effectiveEnvironment);
-      const reasoningEffort =
-        (fellBack
-          ? undefined
-          : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
-        DEFAULT_TEXT_GENERATION_REASONING_EFFORT;
+      const reasoningEffort = isLightweightMetadata
+        ? DEFAULT_TEXT_GENERATION_REASONING_EFFORT
+        : ((fellBack
+            ? undefined
+            : getModelSelectionStringOptionValue(modelSelection, "reasoningEffort")) ??
+          DEFAULT_TEXT_GENERATION_REASONING_EFFORT);
       const serviceTier =
         resolved || fellBack ? undefined : getCodexServiceTierOptionValue(modelSelection);
       const binary = effectiveConfig.binaryPath || "codex";
@@ -337,7 +379,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const enabledMcpServers = yield* listEnabledMcpServers({
         operation,
         binary,
-        cwd,
+        cwd: execCwd,
         env,
         launchArgs: codexMcpListLaunchArgs(launchArgs),
       });
@@ -386,6 +428,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           // A user notify command would receive the one-shot prompt and its reply.
           "--config",
           "notify=[]",
+          ...(!investigate ? ["--config", "project_doc_max_bytes=0"] : []),
           ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
@@ -399,7 +442,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       );
       const command = ChildProcess.make(spawnCommand.command, spawnCommand.args, {
         env,
-        cwd,
+        cwd: execCwd,
         shell: spawnCommand.shell,
         stdin: {
           stream: Stream.encodeText(Stream.make(prompt)),

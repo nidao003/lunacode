@@ -3,6 +3,8 @@ import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
+  buildSubagentOrchestrationInstructions,
+  CODEX_DEFERRED_PROXY_INSTRUCTIONS,
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   t3CodeOrchestrationSections,
@@ -15,6 +17,8 @@ export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
+  readonly subagent?: boolean;
+  readonly deferredProxyMcp?: boolean;
 }
 
 const normalizeAvailability = (
@@ -27,6 +31,7 @@ const toolInstructions = (tools: T3CodeToolAvailability): string =>
   [
     tools.browser ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "",
     tools.device ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS : "",
+    tools.deferredProxyMcp ? CODEX_DEFERRED_PROXY_INSTRUCTIONS : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -44,6 +49,27 @@ export function buildCodexAdditionalContext(
   toolsAvailable: boolean | T3CodeToolAvailability = true,
 ): Record<string, V2TurnStartParams__AdditionalContextEntry> {
   const availability = normalizeAvailability(toolsAvailable);
+  if (availability.subagent === true) {
+    const subagentOrchestration = buildSubagentOrchestrationInstructions({
+      browser: availability.browser,
+      device: availability.device,
+      ...(availability.deferredProxyMcp === true ? { deferredProxyMcp: true } : {}),
+    }).trim();
+    return {
+      t3_code_orchestration_01: {
+        kind: "application" as const,
+        value: subagentOrchestration,
+      },
+      t3_code_runtime: {
+        kind: "application",
+        value: buildRuntimeInstructions({
+          harness: "Codex",
+          ...runtime,
+          pullRequestLinking: false,
+        }),
+      },
+    };
+  }
   const tools = toolInstructions(availability);
   // Split values to fit per-entry caps; number keys because Codex emits them in key order.
   return {

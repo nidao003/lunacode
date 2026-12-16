@@ -83,6 +83,12 @@ import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
 } from "../sourceControl/threadPullRequests.ts";
+import {
+  hasLaunchWakeSubscription,
+  recordThreadWaitTimeout,
+  resetThreadWaitTimeout,
+  THREAD_WAIT_SPIN_WARNING,
+} from "../lunacode/threadWaitGuard.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -4247,22 +4253,30 @@ const make = Effect.gen(function* () {
             (result.run?.delegatedTaskId !== undefined || task.result === null),
         );
       // A child waiting on a question or approval needs an answer, not a wake.
-      const childRequests = ownedTask
+      const callerKey = parent?.thread.id ?? scope.thread?.threadId ?? "__external__";
+      const hasLaunchWake = result.timedOut && hasLaunchWakeSubscription(callerKey, input.threadId);
+      const needsWakeCheck = ownedTask || hasLaunchWake;
+      const childRequests = needsWakeCheck
         ? (yield* threadManagement
             .getThreadRecords(input.threadId, ["runtimeRequests"])
             .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests
         : [];
-      const wakesCaller =
-        ownedTask &&
-        !childRequests.some(
-          (request) => request.status === "pending" && request.responseCapability.type === "live",
-        );
+      const hasPendingLiveRequest = childRequests.some(
+        (request) => request.status === "pending" && request.responseCapability.type === "live",
+      );
+      const wakesCaller = needsWakeCheck && status !== "waiting" && !hasPendingLiveRequest;
+      const consecutiveTimeouts =
+        result.timedOut && !wakesCaller && !hasPendingLiveRequest && status === "running"
+          ? recordThreadWaitTimeout(callerKey, input.threadId)
+          : (resetThreadWaitTimeout(callerKey, input.threadId), 0);
+      const warning = consecutiveTimeouts >= 2 ? THREAD_WAIT_SPIN_WARNING : undefined;
       return {
         threadId: input.threadId,
         runId: result.run?.id ?? null,
         status,
         timedOut: result.timedOut,
         ...(wakesCaller ? { next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } : {}),
+        ...(warning === undefined ? {} : { warning }),
         ...(result.resultRun === undefined
           ? {}
           : {

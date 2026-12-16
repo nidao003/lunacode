@@ -1468,17 +1468,6 @@ describe("AcpRegistryAdapterV2", () => {
           ],
         },
       ];
-      const http = (authorization: string) => [
-        {
-          type: "http",
-          name: "t3-code",
-          url: endpoint,
-          headers: [
-            { name: "Authorization", value: authorization },
-            { name: "t3-tool-exposure", value: "deferred" },
-          ],
-        },
-      ];
       const stdio = (authorization: string) => [
         {
           name: "t3-code",
@@ -1503,7 +1492,7 @@ describe("AcpRegistryAdapterV2", () => {
 
       assert.deepEqual(
         yield* sessionMcpServers({ agentId: "github-copilot-cli" }, { T3_ACP_MCP_HTTP: "1" }),
-        { new: http("Bearer opened-token"), load: http("Bearer rotated-token") },
+        { new: proxyHttp("Bearer opened-token"), load: proxyHttp("Bearer rotated-token") },
       );
       const acp = [{ type: "acp", name: "t3-code", serverId: "t3-code" }];
       assert.deepEqual(
@@ -1514,8 +1503,8 @@ describe("AcpRegistryAdapterV2", () => {
         { new: acp, load: acp },
       );
       assert.deepEqual(yield* sessionMcpServers({ agentId: "github-copilot-cli" }), {
-        new: stdio("Bearer opened-token"),
-        load: stdio("Bearer rotated-token"),
+        new: proxyStdio("Bearer opened-token"),
+        load: proxyStdio("Bearer rotated-token"),
       });
       assert.deepEqual(yield* sessionMcpServers({ agentId: "gemini" }, { T3_ACP_MCP_HTTP: "1" }), {
         new: proxyStdio("Bearer opened-token"),

@@ -332,6 +332,55 @@ export function LunaMobileContextInspectorModal(props: {
               </View>
             </View>
 
+            {props.telemetry.prefixExposure || props.telemetry.cacheDiagnostics ? (
+              <View className="gap-2 rounded-2xl border border-border-subtle bg-card p-3">
+                {props.telemetry.prefixExposure ? (
+                  <View className="gap-1">
+                    <Text className="text-xs font-t3-medium text-foreground">
+                      前缀与延迟暴露分层 ({props.telemetry.prefixExposure.deferredModeLabel})
+                    </Text>
+                    <Text className="font-mono text-2xs tabular-nums text-foreground-muted">
+                      已计入前缀{" "}
+                      {formatTokenCompact(props.telemetry.prefixExposure.prefixIncludedTokens)} ·
+                      延迟加载未计入{" "}
+                      {props.telemetry.prefixExposure.deferredModeActive
+                        ? `~${formatTokenCompact(props.telemetry.prefixExposure.deferredUnbilledEstimateTokens)}`
+                        : "0"}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {props.telemetry.cacheDiagnostics ? (
+                  <View className="gap-1 border-t border-border-subtle pt-2">
+                    <Text className="font-mono text-2xs tabular-nums text-foreground-muted">
+                      缓存写入 5m / 1h：
+                      {formatTokenCompact(
+                        props.telemetry.cacheDiagnostics.cacheCreation5mTokens,
+                      )} /{" "}
+                      {formatTokenCompact(props.telemetry.cacheDiagnostics.cacheCreation1hTokens)} ·
+                      省费 ~$
+                      {props.telemetry.cacheDiagnostics.estimatedCacheSavingsUsd.toFixed(4)}
+                    </Text>
+                    {props.telemetry.cacheDiagnostics.subagent1hWriteWarning ? (
+                      <View className="rounded-xl border border-warning-border bg-warning/10 px-2.5 py-1.5">
+                        <Text className="text-2xs font-t3-medium text-warning-foreground">
+                          子进程预警：检测到子线程存在 1h 缓存写入，建议保持子进程 5m 以防 2x
+                          写入溢价。
+                        </Text>
+                      </View>
+                    ) : null}
+                    {props.telemetry.cacheDiagnostics.lowHitRateWarning ? (
+                      <View className="rounded-xl border border-warning-border bg-warning/10 px-2.5 py-1.5">
+                        <Text className="text-2xs font-t3-medium text-warning-foreground">
+                          缓存命中率偏低（低于 40%）：请留意是否中途频繁切换能力或改动前导。
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
             <Pressable
               accessibilityRole="button"
               onPress={() => setPricingExpanded((curr) => !curr)}

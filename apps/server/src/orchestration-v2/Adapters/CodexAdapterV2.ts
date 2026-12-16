@@ -29,6 +29,7 @@ import {
   codexDefaultReasoningEffortOverride,
   resolveCodexAppServerArgs,
 } from "../../provider/CodexProvider.ts";
+import * as LunaTokenPolicyStore from "../../lunacode/tokenPolicyStore.ts";
 import {
   codexRateLimitsToUpdate,
   mergeCodexRateLimits,
@@ -1001,12 +1002,21 @@ function codexCyberAccess(
 function codexReasoningEffort(
   models: ReadonlyArray<ServerProviderModel>,
   modelSelection: ModelSelection,
+  defaultEffortOverride?: "off" | "medium" | undefined,
 ): string | undefined {
+  const explicitEffort = getModelSelectionStringOptionValue(modelSelection, "reasoningEffort");
+  if (explicitEffort !== undefined) return explicitEffort;
   const descriptor = models
     .find((candidate) => candidate.slug === modelSelection.model)
     ?.capabilities?.optionDescriptors?.find((candidate) => candidate.id === "reasoningEffort");
+  if (
+    defaultEffortOverride === "medium" &&
+    descriptor?.type === "select" &&
+    descriptor.options.some((candidate) => candidate.id === "medium")
+  ) {
+    return "medium";
+  }
   return (
-    getModelSelectionStringOptionValue(modelSelection, "reasoningEffort") ??
     (descriptor?.type === "select" ? descriptor.currentValue : undefined) ??
     codexDefaultReasoningEffortOverride(modelSelection.model)
   );
@@ -1024,6 +1034,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly browserToolsAvailable?: boolean;
     readonly deviceToolsAvailable?: boolean;
     readonly subscriptionSharing?: boolean;
+    readonly subagent?: boolean;
+    readonly deferredProxyMcp?: boolean;
+    readonly defaultEffortOverride?: "off" | "medium" | undefined;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
@@ -1033,7 +1046,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
       input.runtimePolicy,
     );
-    const selectedEffort = codexReasoningEffort(input.models ?? [], input.modelSelection);
+    const selectedEffort = codexReasoningEffort(
+      input.models ?? [],
+      input.modelSelection,
+      input.defaultEffortOverride,
+    );
     const effort =
       selectedEffort === undefined ? undefined : yield* decodeTurnReasoningEffort(selectedEffort);
     // ChatGPT subscription sharing rejects service tiers.
@@ -1065,9 +1082,11 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               agentFeedback: input.agentFeedback ?? "off",
             },
             {
-              browser: input.browserToolsAvailable ?? true,
+              browser: input.browserToolsAvailable ?? false,
               device: input.deviceToolsAvailable ?? false,
               nativeSubagents: input.subscriptionSharing !== true,
+              subagent: input.subagent === true,
+              deferredProxyMcp: input.deferredProxyMcp === true,
             },
           )
         : undefined;
@@ -1876,6 +1895,17 @@ function codexMcpServerNames(mcpServers: unknown): CodexMcpServerNames {
   };
 }
 
+function codexConfigHasDeferredProxyMcp(config: Readonly<Record<string, Schema.Json>>): boolean {
+  const entry = config[`mcp_servers.${CODEX_T3_MCP_SERVER}`];
+  if (typeof entry !== "object" || entry === null) return false;
+  const headers = Reflect.get(entry, "http_headers");
+  return (
+    typeof headers === "object" &&
+    headers !== null &&
+    Reflect.get(headers, McpProviderSession.MCP_TOOL_EXPOSURE_HEADER) === "deferred-proxy"
+  );
+}
+
 function codexThreadRuntimeParams(input: {
   readonly threadId: ThreadId | null;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
@@ -1884,6 +1914,7 @@ function codexThreadRuntimeParams(input: {
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
   readonly backgroundCompaction: boolean;
+  readonly deferredProxyMcp?: boolean;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1908,6 +1939,14 @@ function codexThreadRuntimeParams(input: {
           ...codexUserMcpServers(tools.servers, input.threadId),
           [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
             ...t3Server,
+            ...(input.deferredProxyMcp === true
+              ? {
+                  http_headers: {
+                    ...t3Server.http_headers,
+                    [McpProviderSession.MCP_TOOL_EXPOSURE_HEADER]: "deferred-proxy",
+                  },
+                }
+              : {}),
             disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
           },
           // Code Mode runs a blocking wait or delegate wait as a nested call, and the model
@@ -2408,6 +2447,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         ),
       );
   const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const lunaTokenPolicy = yield* Effect.serviceOption(LunaTokenPolicyStore.LunaTokenPolicyService);
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -2451,6 +2491,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           environment: resolvedRuntime?.environment ?? adapterOptions.environment,
         });
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
+        const codexDeferredProxyMcpEnabled = Effect.gen(function* () {
+          const envFlag = (resolvedRuntime?.environment ?? adapterOptions.environment)
+            ?.LUNACODE_CODEX_DEFERRED_PROXY_MCP;
+          if (envFlag === "1") return true;
+          if (envFlag === "0") return false;
+          if (Option.isSome(lunaTokenPolicy)) {
+            return (yield* lunaTokenPolicy.value.getCachedOrDefault()).codexDeferredProxyMcp;
+          }
+          return false;
+        });
+        const readDefaultEffortOverride = Effect.gen(function* () {
+          if (Option.isNone(lunaTokenPolicy)) return undefined;
+          return (yield* lunaTokenPolicy.value.getCachedOrDefault()).defaultReasoningEffortOverride;
+        });
         const codexZone = codexTimeZone(resolvedRuntime?.environment ?? adapterOptions.environment);
         const additionalContextByThread = yield* Ref.make(
           new Map<string, NonNullable<CodexTurnStartParams["additionalContext"]>>(),
@@ -2704,18 +2758,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean }
+          { servers: ReadonlySet<string>; backgroundCompaction: boolean; deferredProxyMcp: boolean }
         >();
         const recordLoad = (
           id: string,
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
+          deferredProxyMcp: boolean,
         ) => {
           const previous = loadedConfig.get(id);
           loadedConfig.set(id, {
             servers: new Set([...(previous?.servers ?? []), ...names.all]),
-            // An in-place resume cannot change async compaction.
+            // An in-place resume cannot change async compaction or pinned tool exposure mode.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
+            deferredProxyMcp: previous?.deferredProxyMcp ?? deferredProxyMcp,
           });
         };
         /** Codex acceptForSession covers only the exact command or patch, not future commands. */
@@ -8751,6 +8807,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId,
                   mcpServerNames,
                   params.config["features.async_compaction"] === true,
+                  codexConfigHasDeferredProxyMcp(params.config),
                 ),
               ),
             ),
@@ -8839,6 +8896,8 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               config === undefined ? undefined : codexMcpServerNames(config.mcp_servers);
             const pinned = loadedConfig.get(threadId);
             const asyncCompaction = yield* backgroundCompactionEnabled;
+            const deferredProxyMcp = yield* codexDeferredProxyMcpEnabled;
+            const defaultEffortOverride = yield* readDefaultEffortOverride;
             // Reloading without the server list would lose the user's disabled MCP overrides.
             if (
               pinned !== undefined &&
@@ -8854,13 +8913,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
+                  deferredProxyMcp,
                   threadId: turnInput.threadId,
                   mcpSession,
                   mcpServerNames,
-                  reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
+                  reasoningEffort: codexReasoningEffort(
+                    models,
+                    turnInput.modelSelection,
+                    defaultEffortOverride,
+                  ),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
+            const effectiveDeferredProxyMcp =
+              loadedConfig.get(threadId)?.deferredProxyMcp ?? deferredProxyMcp;
             const turnStartParams = yield* buildCodexTurnStartParams({
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
@@ -8870,9 +8936,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               modelSelection: turnInput.modelSelection,
               hasT3Mcp: mcpSession !== undefined,
               agentFeedback: turnInput.agentFeedback ?? "off",
-              browserToolsAvailable: mcpSession?.browserToolsAvailable ?? true,
+              browserToolsAvailable: mcpSession?.browserToolsAvailable ?? false,
               deviceToolsAvailable: mcpSession?.capabilities?.has("device") ?? false,
               subscriptionSharing: adapterOptions.resolveRuntime !== undefined,
+              subagent: isDelegatedAppThread(turnInput.appThread),
+              deferredProxyMcp: effectiveDeferredProxyMcp,
+              defaultEffortOverride,
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
@@ -9291,17 +9360,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   Effect.flatMap(readMcpServerNames),
                 ),
                 backgroundCompactionEnabled,
+                codexDeferredProxyMcpEnabled,
               ]).pipe(
-                Effect.flatMap(([mcpSession, mcpServerNames, backgroundCompaction]) =>
-                  resumeNativeThread(threadId, mcpServerNames, {
-                    excludeTurns: true,
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      threadId: providerThread.appThreadId,
-                      mcpSession,
-                      mcpServerNames,
+                Effect.flatMap(
+                  ([mcpSession, mcpServerNames, backgroundCompaction, deferredProxyMcp]) =>
+                    resumeNativeThread(threadId, mcpServerNames, {
+                      excludeTurns: true,
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        deferredProxyMcp,
+                        threadId: providerThread.appThreadId,
+                        mcpSession,
+                        mcpServerNames,
+                      }),
                     }),
-                  }),
                 ),
                 Effect.andThen(request),
               ),
@@ -9475,31 +9547,51 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   readMcpServerNames(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
+                  codexDeferredProxyMcpEnabled,
+                  readDefaultEffortOverride,
                 ]),
               ),
-              Effect.flatMap(([mcpSession, mcpServerNames, models, backgroundCompaction]) =>
-                client
-                  .request("thread/start", {
-                    ...codexThreadRuntimeParams({
-                      backgroundCompaction,
-                      threadId: threadInput.threadId,
-                      mcpSession,
-                      mcpServerNames,
-                      modelSelection: threadInput.modelSelection,
-                      runtimePolicy: threadInput.runtimePolicy,
-                      reasoningEffort: codexReasoningEffort(models, threadInput.modelSelection),
-                    }),
-                    threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
-                      ? "subagent"
-                      : "user",
-                  })
-                  .pipe(
-                    Effect.tap((response) =>
-                      Effect.sync(() => {
-                        recordLoad(response.thread.id, mcpServerNames, backgroundCompaction);
+              Effect.flatMap(
+                ([
+                  mcpSession,
+                  mcpServerNames,
+                  models,
+                  backgroundCompaction,
+                  deferredProxyMcp,
+                  defaultEffortOverride,
+                ]) =>
+                  client
+                    .request("thread/start", {
+                      ...codexThreadRuntimeParams({
+                        backgroundCompaction,
+                        deferredProxyMcp,
+                        threadId: threadInput.threadId,
+                        mcpSession,
+                        mcpServerNames,
+                        modelSelection: threadInput.modelSelection,
+                        runtimePolicy: threadInput.runtimePolicy,
+                        reasoningEffort: codexReasoningEffort(
+                          models,
+                          threadInput.modelSelection,
+                          defaultEffortOverride,
+                        ),
                       }),
+                      threadSource: IdAllocator.isDelegatedTaskThread(threadInput.threadId)
+                        ? "subagent"
+                        : "user",
+                    })
+                    .pipe(
+                      Effect.tap((response) =>
+                        Effect.sync(() => {
+                          recordLoad(
+                            response.thread.id,
+                            mcpServerNames,
+                            backgroundCompaction,
+                            deferredProxyMcp,
+                          );
+                        }),
+                      ),
                     ),
-                  ),
               ),
               Effect.tap((response) => {
                 appThreadByNativeThread.set(response.thread.id, threadInput.threadId);
@@ -9533,10 +9625,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const asyncCompaction = yield* backgroundCompactionEnabled;
+              const deferredProxyMcp = yield* codexDeferredProxyMcpEnabled;
+              const defaultEffortOverride = yield* readDefaultEffortOverride;
               const resume = resumeNativeThread(nativeThreadId, mcpServerNames, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
+                  deferredProxyMcp,
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   mcpServerNames,
@@ -9548,6 +9643,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                         reasoningEffort: codexReasoningEffort(
                           adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
                           threadInput.modelSelection,
+                          defaultEffortOverride,
                         ),
                       }),
                   ...(threadInput.runtimePolicy === undefined
@@ -10773,10 +10869,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               if (!loaded) {
                 const mcpServerNames = yield* readMcpServerNames(cwd);
                 const asyncCompaction = yield* backgroundCompactionEnabled;
+                const deferredProxyMcp = yield* codexDeferredProxyMcpEnabled;
                 yield* resumeNativeThread(threadId, mcpServerNames, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
                     backgroundCompaction: asyncCompaction,
+                    deferredProxyMcp,
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     mcpServerNames,
@@ -10826,12 +10924,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const boundary = yield* resolveCodexForkBoundary(threadInput);
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
+              const deferredProxyMcp = yield* codexDeferredProxyMcpEnabled;
+              const defaultEffortOverride = yield* readDefaultEffortOverride;
               const fork = client.request("thread/fork", {
                 threadId,
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: forkBackgroundCompaction,
+                  deferredProxyMcp,
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   mcpServerNames,
@@ -10842,6 +10943,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                         reasoningEffort: codexReasoningEffort(
                           adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
                           threadInput.modelSelection,
+                          defaultEffortOverride,
                         ),
                       }),
                   ...(threadInput.runtimePolicy === undefined
@@ -10871,7 +10973,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                     }),
                 ),
               );
-              recordLoad(response.thread.id, mcpServerNames, forkBackgroundCompaction);
+              recordLoad(
+                response.thread.id,
+                mcpServerNames,
+                forkBackgroundCompaction,
+                deferredProxyMcp,
+              );
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
                 const { historyMode } = yield* ensureInitialized.pipe(

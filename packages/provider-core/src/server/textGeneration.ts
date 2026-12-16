@@ -54,6 +54,7 @@ export interface BranchNameGenerationInput {
   cwd: string;
   message: string;
   attachments?: ReadonlyArray<ChatAttachment> | undefined;
+  includeTitle?: boolean | undefined;
   modelSelection: ModelSelection;
   projectId?: ProjectId | null | undefined;
   /** How long to wait for the model's answer once the provider is ready, not for it to start. */
@@ -62,6 +63,7 @@ export interface BranchNameGenerationInput {
 
 export interface BranchNameGenerationResult {
   branch: string;
+  title?: string | undefined;
 }
 
 export interface ThreadTitleGenerationInput {

@@ -46,6 +46,31 @@ function withEarlierSegmentUsage(
       ),
     ),
   };
+  const cacheCreationDetails = usage.cache_creation as Record<string, unknown> | undefined;
+  const hasAnyTieredCacheCreation = [usage, ...segments].some(
+    (segment) => typeof segment.cache_creation === "object" && segment.cache_creation !== null,
+  );
+  if (hasAnyTieredCacheCreation) {
+    total.cache_creation = {
+      ...cacheCreationDetails,
+      ephemeral_5m_input_tokens: addKnownCount(
+        cacheCreationDetails?.ephemeral_5m_input_tokens,
+        segments.map(
+          (segment) =>
+            (segment.cache_creation as Record<string, unknown> | undefined)
+              ?.ephemeral_5m_input_tokens,
+        ),
+      ),
+      ephemeral_1h_input_tokens: addKnownCount(
+        cacheCreationDetails?.ephemeral_1h_input_tokens,
+        segments.map(
+          (segment) =>
+            (segment.cache_creation as Record<string, unknown> | undefined)
+              ?.ephemeral_1h_input_tokens,
+        ),
+      ),
+    };
+  }
   return total;
 }
 
@@ -173,6 +198,13 @@ export function normalizeClaudeTurnTokenUsage(
   const uncachedInputTokens = finiteNonNegativeInteger(usage.input_tokens);
   const cachedInputTokens = finiteNonNegativeInteger(usage.cache_read_input_tokens);
   const cacheCreationTokens = finiteNonNegativeInteger(usage.cache_creation_input_tokens);
+  const cacheCreationDetails = usage.cache_creation as Record<string, unknown> | undefined;
+  const cacheCreation5mTokens = finiteNonNegativeInteger(
+    cacheCreationDetails?.ephemeral_5m_input_tokens,
+  );
+  const cacheCreation1hTokens = finiteNonNegativeInteger(
+    cacheCreationDetails?.ephemeral_1h_input_tokens,
+  );
   const rawOutputTokens = finiteNonNegativeInteger(usage.output_tokens);
   const outputDetails = usage.output_tokens_details as Record<string, unknown> | undefined;
   const thinkingTokens = finiteNonNegativeInteger(outputDetails?.thinking_tokens);
@@ -224,6 +256,8 @@ export function normalizeClaudeTurnTokenUsage(
     usageScope: "main_agent",
     ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
     ...(cacheCreationTokens !== undefined ? { cacheCreationTokens } : {}),
+    ...(cacheCreation5mTokens !== undefined ? { cacheCreation5mTokens } : {}),
+    ...(cacheCreation1hTokens !== undefined ? { cacheCreation1hTokens } : {}),
     ...(thinkingTokens !== undefined && rawOutputTokens !== undefined
       ? { reasoningTokens: Math.min(rawOutputTokens, thinkingTokens) }
       : {}),

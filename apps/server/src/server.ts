@@ -260,6 +260,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as LunaAutoCompactionService from "./lunacode/autoCompactionService.ts";
+import * as LunaTokenPolicyStore from "./lunacode/tokenPolicyStore.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
 import * as RunFinalizationService from "./orchestration-v2/RunFinalizationService.ts";
@@ -312,10 +313,14 @@ const layerProviderEventLoggers = Layer.effect(
 
 const layerPtyAdapter = NodePtyAdapter.layer;
 
-const layerServerSettings = ServerSettings.layer.pipe(
+const baseServerSettingsLayer = ServerSettings.layer.pipe(
   Layer.provide(ServerSecretStore.layer),
   Layer.provideMerge(ManagedPolicy.layer),
   Layer.provideMerge(SqlitePersistence.layerConfig),
+);
+
+const layerServerSettings = LunaTokenPolicyStore.layer.pipe(
+  Layer.provideMerge(baseServerSettingsLayer),
 );
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(

@@ -48,6 +48,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
+import * as LunaTokenPolicyStore from "../lunacode/tokenPolicyStore.ts";
 import {
   providerSessionsTotal,
   providerTurnDuration,
@@ -560,14 +561,22 @@ export const layerWithOptions = (
               .hasAgentServerForThreads(threadIds)
               .pipe(Effect.catchCause(() => Effect.succeed(false)));
       const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
+      const lunaTokenPolicy = yield* Effect.serviceOption(
+        LunaTokenPolicyStore.LunaTokenPolicyService,
+      );
       // Read live: Codex per turn (its shared session outlives a toggle), Claude per query.
       // Unreadable settings keep it off.
-      const promptSuggestionsEnabled = Option.isNone(serverSettings)
-        ? Effect.succeed(false)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.promptSuggestionsEnabled),
+      const promptSuggestionsEnabled = Option.isSome(lunaTokenPolicy)
+        ? lunaTokenPolicy.value.get().pipe(
+            Effect.map((policy) => policy.promptSuggestionsEnabled),
             Effect.orElseSucceed(() => false),
-          );
+          )
+        : Option.isNone(serverSettings)
+          ? Effect.succeed(false)
+          : serverSettings.value.getSettings.pipe(
+              Effect.map((settings) => settings.promptSuggestionsEnabled),
+              Effect.orElseSucceed(() => false),
+            );
       // LunaCode exposes only its threshold-based official /compact policy.
       const backgroundCompactionEnabled = Effect.succeed(false);
       // Read per turn, so the feedback instruction follows the setting without a restart.

@@ -118,6 +118,35 @@ export const generatedThreadTitle = (raw: string) => {
     : Effect.succeed(title);
 };
 
+const IMAGE_PLACEHOLDER_RE = /\[image #\d+\]/gi;
+const MAX_NAMING_TEXT_CHARS = 4_000;
+
+function stripImagesWhenTextPresent(
+  rawMessage: string,
+  attachments: ReadonlyArray<ChatAttachment> | undefined,
+  maxChars?: number,
+): {
+  readonly message: string;
+  readonly attachments: ReadonlyArray<ChatAttachment> | undefined;
+} {
+  const stripped = rawMessage
+    .replace(IMAGE_PLACEHOLDER_RE, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
+  if (stripped.length === 0) {
+    return { message: rawMessage, attachments };
+  }
+  const message =
+    maxChars !== undefined && stripped.length > maxChars
+      ? stripped.slice(0, maxChars).trimEnd()
+      : stripped;
+  const filteredAttachments = attachments?.filter((attachment) => attachment.type !== "image");
+  return {
+    message,
+    attachments: filteredAttachments,
+  };
+}
+
 export function fromRunner(
   name: string,
   runner: Runner,
@@ -180,36 +209,56 @@ export function fromRunner(
   const generateBranchName: ProviderTextGeneration["generateBranchName"] = Effect.fn(
     `${name}.generateBranchName`,
   )(function* (input) {
+    const prepared = stripImagesWhenTextPresent(
+      input.message,
+      input.attachments,
+      MAX_NAMING_TEXT_CHARS,
+    );
     const generated = yield* run({
       operation: "generateBranchName",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      attachments: input.attachments,
+      attachments: prepared.attachments,
       responseTimeout: input.responseTimeout,
       ...buildBranchNamePrompt({
-        message: input.message,
-        attachments: input.attachments,
+        message: prepared.message,
+        attachments: prepared.attachments,
         naming: input.naming,
+        includeTitle: input.includeTitle,
       }),
     });
-    return { branch: formatGeneratedBranchName(generated.branch, input.naming) };
+    const rawTitle =
+      "title" in generated && typeof generated.title === "string"
+        ? sanitizeThreadTitle(generated.title)
+        : undefined;
+    return {
+      branch: formatGeneratedBranchName(generated.branch, input.naming),
+      ...(rawTitle && rawTitle.length > 0 && rawTitle.toLowerCase() !== "title"
+        ? { title: rawTitle }
+        : {}),
+    };
   });
 
   const generateThreadTitle: ProviderTextGeneration["generateThreadTitle"] = Effect.fn(
     `${name}.generateThreadTitle`,
   )(function* (input) {
+    const prepared = stripImagesWhenTextPresent(
+      input.message,
+      input.attachments,
+      input.previousTitle === undefined ? MAX_NAMING_TEXT_CHARS : undefined,
+    );
     const generated = yield* run({
       operation: "generateThreadTitle",
       cwd: input.cwd,
       modelSelection: input.modelSelection,
-      attachments: input.attachments,
+      attachments: prepared.attachments,
       ...buildThreadTitlePrompt({
-        message: input.message,
+        message: prepared.message,
         projectTitle: input.projectTitle,
         previousTitle: input.previousTitle,
         forkSource: input.forkSource,
         linkedContext: input.linkedContext,
-        attachments: input.attachments,
+        attachments: prepared.attachments,
         instructions: input.instructions,
       }),
     });

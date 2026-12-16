@@ -9,11 +9,13 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
+  ThreadId,
   TurnItemId,
   type LunaDiscussion,
   type ServerProvider,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -868,6 +870,380 @@ it.live(
           expect(concluded.turns.some((t) => t.content.includes("GLM Agent 已回应"))).toBe(true);
           expect(concluded.conclusion).toContain("Claude 已回应");
         }).pipe(Effect.provide(testLayer));
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "delivers only incremental delta turns across 3 rounds of 4 concurrent members and deduplicates reply interjections",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-delta-3r-" });
+        const recorded: Array<{ round: number; phase: string; memberId: string; prompt: string }> =
+          [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.sync(() => {
+              recorded.push({
+                round: input.discussion.round,
+                phase: input.discussion.phase,
+                memberId: input.member.id,
+                prompt: input.prompt,
+              });
+              if (input.discussion.phase === "concluding") {
+                return { content: "最终总结完成" };
+              }
+              return { content: `MSG_${input.member.id}_R${input.discussion.round}` };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-delta-3r-" })));
+
+        const created = (yield* service.create({
+          topic: "并发群聊增量投递验证",
+          format: "roundtable",
+          maxRounds: 3,
+          members: [
+            { id: "m1", label: "成员1" },
+            { id: "m2", label: "成员2" },
+            { id: "m3", label: "成员3" },
+            { id: "m4", label: "成员4" },
+          ],
+        })).discussion;
+
+        const concluded = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded",
+        );
+        expect(concluded.turns).toHaveLength(13);
+
+        for (const memberId of ["m1", "m2", "m3", "m4"]) {
+          const r2 = recorded.find(
+            (r) => r.phase === "discussing" && r.round === 2 && r.memberId === memberId,
+          )!;
+          expect(r2.prompt).not.toContain(`MSG_${memberId}_R1`);
+          for (const peer of ["m1", "m2", "m3", "m4"].filter((id) => id !== memberId)) {
+            expect(r2.prompt).toContain(`MSG_${peer}_R1`);
+          }
+
+          const r3 = recorded.find(
+            (r) => r.phase === "discussing" && r.round === 3 && r.memberId === memberId,
+          )!;
+          expect(r3.prompt).not.toContain(`MSG_${memberId}_R2`);
+          for (const peer of ["m1", "m2", "m3", "m4"]) {
+            expect(r3.prompt).not.toContain(`MSG_${peer}_R1`);
+            if (peer !== memberId) {
+              expect(r3.prompt).toContain(`MSG_${peer}_R2`);
+            }
+          }
+        }
+
+        const beforeReplyCount = recorded.length;
+        yield* service.reply({
+          id: created.id,
+          content: "请 @成员2 单独核对并发边界",
+        });
+        yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded" && d.turns.length >= 15,
+        );
+        const replyPrompt = recorded[beforeReplyCount]?.prompt ?? "";
+        expect(replyPrompt.split("请 @成员2 单独核对并发边界")).toHaveLength(2);
+        expect(replyPrompt).not.toContain("## 发起人刚补充的指令/提问");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "uses snapshotLastTurnId so faster concurrent sibling turns still reach slower members in the next round",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-snapshot-" });
+        const bFinishedR1 = yield* Deferred.make<void>();
+        const recorded: Array<{ round: number; memberId: string; prompt: string }> = [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.gen(function* () {
+              recorded.push({
+                round: input.discussion.round,
+                memberId: input.member.id,
+                prompt: input.prompt,
+              });
+              if (input.discussion.phase === "concluding") {
+                return { content: "总结完毕" };
+              }
+              if (input.discussion.round === 1 && input.member.id === "a") {
+                yield* Deferred.await(bFinishedR1);
+                yield* Effect.yieldNow;
+              }
+              return { content: `OUT_${input.member.id}_R${input.discussion.round}` };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-snapshot-" })));
+
+        const created = (yield* service.create({
+          topic: "并发乱序快照验证",
+          format: "roundtable",
+          maxRounds: 2,
+          members: [
+            { id: "a", label: "成员A" },
+            { id: "b", label: "成员B" },
+          ],
+        })).discussion;
+
+        yield* waitForDiscussion(service, created.id, (d) =>
+          d.turns.some((t) => t.content === "OUT_b_R1"),
+        );
+        yield* Deferred.succeed(bFinishedR1, undefined);
+
+        const concluded = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded",
+        );
+        expect(concluded.turns).toHaveLength(5);
+
+        const aRound2 = recorded.find((r) => r.round === 2 && r.memberId === "a")!;
+        expect(aRound2.prompt).toContain("OUT_b_R1");
+        expect(aRound2.prompt).not.toContain("OUT_a_R1");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "falls back to full context prompt when a member thread is recreated from tombstone",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-recreate-" });
+        const promptsDelivered: Array<{ round: number; memberId: string; prompt: string }> = [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.sync(() => {
+              const recreate = input.discussion.round === 2 && input.member.id === "a";
+              const effectivePrompt =
+                recreate && input.resolveFullContextPrompt
+                  ? input.resolveFullContextPrompt()
+                  : input.prompt;
+              promptsDelivered.push({
+                round: input.discussion.round,
+                memberId: input.member.id,
+                prompt: effectivePrompt,
+              });
+              if (input.discussion.phase === "concluding") {
+                return { content: "重建后总结" };
+              }
+              return {
+                content: `TURN_${input.member.id}_R${input.discussion.round}`,
+                ...(recreate
+                  ? {
+                      threadId: ThreadId.make(`luna-disc:${input.discussion.id}:a-recreated`),
+                      threadRecreated: true,
+                    }
+                  : {}),
+              };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-recreate-" })));
+
+        const created = (yield* service.create({
+          topic: "Tombstone 重建恢复上下文",
+          format: "roundtable",
+          maxRounds: 2,
+          members: [
+            { id: "a", label: "成员A" },
+            { id: "b", label: "成员B" },
+          ],
+        })).discussion;
+
+        const concluded = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded",
+        );
+        expect(concluded.members.find((m) => m.id === "a")?.threadId).toBe(
+          `luna-disc:${created.id}:a-recreated`,
+        );
+        const recreatedRound2 = promptsDelivered.find(
+          (entry) => entry.round === 2 && entry.memberId === "a",
+        )!;
+        expect(recreatedRound2.prompt).toContain("你正在参与一场只读多智能体群聊讨论");
+        expect(recreatedRound2.prompt).toContain("TURN_a_R1");
+        expect(recreatedRound2.prompt).toContain("TURN_b_R1");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "does not advance lastSeenTurnId during review_inspecting so both reviewers receive peer initial reviews in review_round",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-review-inspect-" });
+        const bInspectFinished = yield* Deferred.make<void>();
+        const recorded: Array<{ phase: string; round: number; memberId: string; prompt: string }> =
+          [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.gen(function* () {
+              recorded.push({
+                phase: input.discussion.phase,
+                round: input.discussion.round,
+                memberId: input.member.id,
+                prompt: input.prompt,
+              });
+              if (input.discussion.phase === "review_verdict") {
+                return { content: "最终评审裁决" };
+              }
+              if (input.discussion.phase === "review_inspecting" && input.member.id === "a") {
+                // Force `a` to start/finish slightly after `b` writes its review_inspecting turn.
+                yield* Deferred.await(bInspectFinished);
+                yield* Effect.yieldNow;
+              }
+              return { content: `FINDING_${input.member.id}_${input.discussion.phase}` };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(
+          Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-review-inspect-" })),
+        );
+
+        const created = (yield* service.create({
+          topic: "并发代码初审不丢上下文",
+          format: "review",
+          maxRounds: 2,
+          members: [
+            { id: "a", label: "审查员A" },
+            { id: "b", label: "审查员B" },
+          ],
+        })).discussion;
+
+        yield* waitForDiscussion(service, created.id, (d) =>
+          d.turns.some((t) => t.content === "FINDING_b_review_inspecting"),
+        );
+        yield* Deferred.succeed(bInspectFinished, undefined);
+
+        const concluded = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded",
+        );
+        expect(concluded.phase).toBe("done");
+
+        const aReviewRound = recorded.find(
+          (r) => r.phase === "review_round" && r.memberId === "a",
+        )!;
+        const bReviewRound = recorded.find(
+          (r) => r.phase === "review_round" && r.memberId === "b",
+        )!;
+        expect(aReviewRound.prompt).toContain("FINDING_b_review_inspecting");
+        expect(aReviewRound.prompt).not.toContain("FINDING_a_review_inspecting");
+        expect(bReviewRound.prompt).toContain("FINDING_a_review_inspecting");
+        expect(bReviewRound.prompt).not.toContain("FINDING_b_review_inspecting");
+      }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "clears stale lastSeenTurnId when threadRecreated is true without a new transcript cursor",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "luna-disc-clear-cursor-" });
+        const recorded: Array<{ phase: string; round: number; memberId: string; prompt: string }> =
+          [];
+
+        const runner: LunaDiscussionTurnRunner = {
+          runMemberTurn: (input) =>
+            Effect.sync(() => {
+              recorded.push({
+                phase: input.discussion.phase,
+                round: input.discussion.round,
+                memberId: input.member.id,
+                prompt: input.prompt,
+              });
+              if (input.discussion.phase === "review_inspecting" && input.member.id === "a") {
+                return {
+                  content: "INSPECT_RECREATED_A",
+                  threadId: ThreadId.make(`luna-disc:${input.discussion.id}:a-fresh`),
+                  threadRecreated: true,
+                };
+              }
+              if (input.discussion.phase === "review_verdict") {
+                return { content: "新议题评审裁决" };
+              }
+              return { content: `MSG_${input.member.id}_${input.discussion.phase}` };
+            }),
+          interruptMemberThread: () => Effect.void,
+        };
+
+        const service = yield* Effect.gen(function* () {
+          const agentStore = yield* makeLunaAgentStore;
+          return yield* makeLunaDiscussionService({ agentStore, runner });
+        }).pipe(Effect.provide(ServerConfig.layerTest(dir, { prefix: "luna-disc-clear-cursor-" })));
+
+        const created = (yield* service.create({
+          topic: "首轮圆桌",
+          format: "roundtable",
+          maxRounds: 1,
+          members: [
+            { id: "a", label: "成员A" },
+            { id: "b", label: "成员B" },
+          ],
+        })).discussion;
+        yield* waitForDiscussion(service, created.id, (d) => d.status === "concluded");
+
+        // Switch topic into review: `review_inspecting` does not track transcript turns, so when `a`
+        // recreates its thread during `review_inspecting`, its stale round-1 cursor must be cleared.
+        yield* service.newTopic({
+          id: created.id,
+          topic: "新议题并发代码审查",
+          format: "review",
+        });
+        const concludedReview = yield* waitForDiscussion(
+          service,
+          created.id,
+          (d) => d.status === "concluded" && d.phase === "done" && d.topic === "新议题并发代码审查",
+        );
+        expect(concludedReview.members.find((m) => m.id === "a")?.threadId).toBe(
+          `luna-disc:${created.id}:a-fresh`,
+        );
+        const aReviewRound = recorded.find(
+          (r) => r.phase === "review_round" && r.memberId === "a",
+        )!;
+        expect(aReviewRound.prompt).toContain("切换新议题：新议题并发代码审查");
+        expect(aReviewRound.prompt).toContain("MSG_b_review_inspecting");
       }),
     ).pipe(Effect.provide(NodeServices.layer)),
 );

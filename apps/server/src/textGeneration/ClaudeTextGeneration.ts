@@ -58,12 +58,11 @@ const CLAUDE_INVESTIGATION_ALLOWED = [
 const CLAUDE_INVESTIGATION_DENIED = ["Bash(git * --output*)", "Bash(git * -o *)"].join(",");
 
 /**
- * Settings for an investigation, which runs with `--setting-sources ""`: the user's settings file
- * and the launch argument's settings as Claude Code would merge them, keeping from `permissions`
- * only the deny rules. Allow rules, extra directories and a default mode would approve calls
- * beyond the investigation's own list.
+ * Settings for isolated runs (`--setting-sources ""`): the user's settings file and the launch
+ * argument's settings as Claude Code would merge them, keeping credentials/env and `permissions.deny`
+ * while stripping `permissions.allow`, extra directories, and a default mode.
  */
-function investigationSettings(
+function isolatedUserSettings(
   userSettings: Record<string, unknown> | undefined,
   launchArgSettings: Record<string, unknown> | undefined,
 ): Record<string, unknown> {
@@ -80,9 +79,40 @@ function investigationSettings(
 const NO_SESSION_PERSISTENCE = "--no-session-persistence";
 // Claude Code before 2.0.63 exits with this on stderr; those runs retry without the flag.
 const NO_SESSION_PERSISTENCE_REJECTED = `error: unknown option '${NO_SESSION_PERSISTENCE}'`;
+// Enterprise managed-mcp.json rejects --strict-mcp-config; fall back once with --disallowedTools mcp__*.
+const STRICT_MCP_CONFIG_REJECTED = /You cannot use --strict-mcp-config/i;
 // Only a rejection of images as such marks a model text-only, not a size or count limit.
 const IMAGES_UNSUPPORTED =
   /image[^\n]*(?:not support|unsupported)|(?:not support|unsupported)[^\n]*image/i;
+
+function isLightweightMetadataOperation(
+  operation: TextGenerationOperations.Operation,
+  investigate: TextGenerationOperations.Request<Schema.Top>["investigate"],
+): boolean {
+  return (
+    !investigate &&
+    (operation === "generateThreadTitle" ||
+      operation === "generateBranchName" ||
+      operation === "generateTranscriptionPostProcessing")
+  );
+}
+
+function claudeSystemPromptForOperation(
+  operation: TextGenerationOperations.Operation,
+): string | undefined {
+  switch (operation) {
+    case "generateThreadTitle":
+    case "generateBranchName":
+    case "generateTranscriptionPostProcessing":
+      return "You are a concise metadata generator. Output only valid JSON matching the schema.";
+    case "generateCommitMessage":
+      return "You write concise git commit messages. Output only valid JSON matching the schema.";
+    case "generatePrContent":
+      return "You write concise pull request titles and descriptions. Output only valid JSON matching the schema.";
+    case "generateReviewGuide":
+      return undefined;
+  }
+}
 
 const ClaudeOutputEnvelope = Schema.Struct({
   structured_output: Schema.Unknown,
@@ -220,16 +250,16 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     S["DecodingServices"] | Scope.Scope
   > {
     // One fixed folder: Claude Code keeps a ~/.claude/projects entry for every cwd it runs in.
+    const lightweightMetadata = isLightweightMetadataOperation(operation, investigate);
     const titleDirectory = path.join(serverConfig.providerStatusCacheDir, "claude-title");
-    const workingDirectory =
-      operation === "generateThreadTitle"
-        ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
-            Effect.as(titleDirectory),
-            Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to create title directory"),
-            ),
-          )
-        : cwd;
+    const workingDirectory = lightweightMetadata
+      ? yield* fileSystem.makeDirectory(titleDirectory, { recursive: true }).pipe(
+          Effect.as(titleDirectory),
+          Effect.mapError((cause) =>
+            normalizeCliError("claude", operation, cause, "Failed to create title directory"),
+          ),
+        )
+      : cwd;
     const catalog = yield* routeModelCatalog(yield* scopedModelCatalog, workingDirectory);
     const resolvedModelSelection = {
       ...modelSelection,
@@ -252,11 +282,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       resolvedModelSelection.model,
       rawEffortSelection,
     );
-    const cliEffort = normalizeClaudeCatalogEffort(
-      catalog,
-      resolvedEffort,
-      resolvedModelSelection.model,
-    );
+    const cliEffort = lightweightMetadata
+      ? "low"
+      : normalizeClaudeCatalogEffort(catalog, resolvedEffort, resolvedModelSelection.model);
     const ultracode = findDescriptor("ultracode")?.currentValue;
     const thinkingDescriptor = findDescriptor("thinking");
     const fastModeDescriptor = findDescriptor("fastMode");
@@ -279,17 +307,19 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ),
     );
     const settings = {
-      ...(investigate
-        ? investigationSettings(
-            yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-            ),
-            launchArgSettings,
-          )
-        : launchArgSettings),
+      ...isolatedUserSettings(
+        yield* readClaudeUserSettings(claudeSettings, workingDirectory, claudeEnvironment).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+        ),
+        launchArgSettings,
+      ),
       disableAllHooks: true,
-      ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
+      ...(lightweightMetadata
+        ? { alwaysThinkingEnabled: false }
+        : typeof thinking === "boolean"
+          ? { alwaysThinkingEnabled: thinking }
+          : {}),
       ...(fastMode ? { fastMode: true } : {}),
       ...(typeof ultracode === "boolean" ? { ultracode } : {}),
     };
@@ -299,16 +329,14 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       "Failed to encode Claude CLI settings.",
     );
     // The user's settings can hold credentials; a file keeps them out of the process list.
-    const settingsArgument = investigate
-      ? yield* fileSystem
-          .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
-          .pipe(
-            Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
-            Effect.mapError((cause) =>
-              normalizeCliError("claude", operation, cause, "Failed to write Claude CLI settings"),
-            ),
-          )
-      : settingsJson;
+    const settingsArgument = yield* fileSystem
+      .makeTempFileScoped({ prefix: "t3code-claude-settings-", suffix: ".json" })
+      .pipe(
+        Effect.tap((filePath) => fileSystem.writeFileString(filePath, settingsJson)),
+        Effect.mapError((cause) =>
+          normalizeCliError("claude", operation, cause, "Failed to write Claude CLI settings"),
+        ),
+      );
 
     // `claude -p` accepts images only as content blocks of a stream-json user message.
     const apiModelId = resolveClaudeCatalogApiModelId(catalog, resolvedModelSelection);
@@ -325,13 +353,24 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           )}\n`
         : undefined;
 
+    const systemPrompt = investigate ? undefined : claudeSystemPromptForOperation(operation);
     const runClaudeCommand = Effect.fn("runClaudeJson.runClaudeCommand")(function* (
       noSessionPersistence: boolean,
       withImages: boolean,
+      strictMcpConfig: boolean,
     ) {
       const streamJson = withImages && imageStdin !== undefined;
       const stdin = streamJson ? imageStdin : prompt;
       const managedMcpConfig = yield* hasClaudeManagedMcpConfig();
+      const useStrictMcp = strictMcpConfig && !managedMcpConfig;
+      const disallowedTools =
+        investigate !== undefined
+          ? useStrictMcp
+            ? CLAUDE_INVESTIGATION_DENIED
+            : `${CLAUDE_INVESTIGATION_DENIED},mcp__*`
+          : useStrictMcp
+            ? undefined
+            : "mcp__*";
       const spawnCommand = yield* resolveSpawnCommand(
         claudeSettings.binaryPath || "claude",
         [
@@ -344,6 +383,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           "--model",
           apiModelId,
           ...(cliEffort ? ["--effort", cliEffort] : []),
+          ...(systemPrompt === undefined ? [] : ["--system-prompt", systemPrompt]),
           "--settings",
           settingsArgument,
           ...(investigate
@@ -353,14 +393,19 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
                 "--allowedTools",
                 CLAUDE_INVESTIGATION_ALLOWED,
                 "--disallowedTools",
-                CLAUDE_INVESTIGATION_DENIED,
+                disallowedTools!,
               ]
-            : ["--tools", ""]),
-          ...(investigate ? ["--setting-sources", ""] : []),
+            : [
+                "--tools",
+                "",
+                ...(disallowedTools === undefined ? [] : ["--disallowedTools", disallowedTools]),
+              ]),
+          "--setting-sources",
+          "",
           "--disable-slash-commands",
           ...(noSessionPersistence ? [NO_SESSION_PERSISTENCE] : []),
           // managed-mcp.json already isolates servers and makes Claude reject this flag.
-          ...(managedMcpConfig ? [] : ["--strict-mcp-config"]),
+          ...(useStrictMcp ? ["--strict-mcp-config"] : []),
           "--permission-mode",
           "dontAsk",
         ],
@@ -405,12 +450,22 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       };
     });
 
+    const runClaudeWithStrictMcpFallback = (noSessionPersistence: boolean, withImages: boolean) =>
+      runClaudeCommand(noSessionPersistence, withImages, true).pipe(
+        Effect.filterOrElse(
+          (result) =>
+            result.exitCode === 0 ||
+            !STRICT_MCP_CONFIG_REJECTED.test(`${result.stderr}\n${result.stdout}`),
+          () => runClaudeCommand(noSessionPersistence, withImages, false),
+        ),
+      );
+
     const runClaudeAttempt = (withImages: boolean) =>
-      runClaudeCommand(true, withImages).pipe(
+      runClaudeWithStrictMcpFallback(true, withImages).pipe(
         Effect.filterOrElse(
           (result) =>
             result.exitCode === 0 || !result.stderr.includes(NO_SESSION_PERSISTENCE_REJECTED),
-          () => runClaudeCommand(false, withImages),
+          () => runClaudeWithStrictMcpFallback(false, withImages),
         ),
       );
 

@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { resolveCloudAuthMode } from "~/cloud/publicConfig";
 import { LunaAutoCompactionSettingsCard } from "./LunaAutoCompactionSettingsCard";
 import { LunaServerUrlConfigCard } from "./LunaServerUrlConfigCard";
+import { LunaTokenGovernancePanel } from "./settings/LunaTokenGovernancePanel";
 import { DEFAULT_COMPACT_TEMPLATE_TEXT, useLunaPreferences } from "./preferences";
 
 export interface LunaRtkStatus {
@@ -263,6 +264,9 @@ export function LunaCodeSettingsSection() {
           </div>
         </div>
       </SettingsGroup>
+
+      {/* Token 成本治理中心 */}
+      <LunaTokenGovernancePanel />
 
       {/* /compact 保留重点模板与合规准则 */}
       <LunaAutoCompactionSettingsCard />

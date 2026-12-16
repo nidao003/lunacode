@@ -72,6 +72,44 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 const T3_CODE_ACP_DEFERRED_PROXY_INSTRUCTIONS =
   "Deferred T3 tools: only core orchestration tools, `tool_search`, and `tool_call` are declared directly. For any T3 tool not declared directly (including `delegate_task` if omitted, or optional tools like `preview_*`, `device_*`, `html_preview`, `html_render`, `t3_thread_*`, `t3_project_*`, `t3_worktree_*`, pull requests, `schedule_task`, `request_secret`, etc.), call `tool_search` to get its schema and `tool_call({ name, arguments })` to run it.";
 
+export const CODEX_DEFERRED_PROXY_INSTRUCTIONS =
+  "Optional T3 tools (preview, device, pull requests, schedules, environment) are behind `tool_search` and `tool_call({ name, arguments })` on `t3-code`; `delegate_task` and `t3_thread_wait` remain direct.";
+
+const SUBAGENT_CODEX_DEFERRED_PROXY_INSTRUCTIONS =
+  "Optional T3 tools available to this task (such as preview, device, or pull request tools) are behind `tool_search` and `tool_call({ name, arguments })` on `t3-code`.";
+
+export function buildSubagentOrchestrationInstructions(options?: {
+  readonly browser?: boolean;
+  readonly device?: boolean;
+  readonly backgroundWait?: boolean;
+  readonly deferredProxyMcp?: boolean;
+}): string {
+  const lines = [
+    "## T3 Code delegated task",
+    "",
+    "- Focus strictly on the assigned task. Do the work yourself and do not spawn subagents unless the task explicitly asks.",
+    "- Report concise verified findings, file paths, or call `t3_submit_output` when structured output was requested.",
+    "- Never invent missing credentials or access; call `request_secret` when only the user can provide a secret, or `send_to_user` / return blockers clearly.",
+    ...(options?.backgroundWait
+      ? [
+          "- Keep the run working across background shell/Monitor waits only with `t3_background_wait`.",
+        ]
+      : []),
+    ...(options?.browser
+      ? [
+          "- Browser preview work (when asked): `preview_status` first, then `preview_open`; close tabs you opened before finishing.",
+        ]
+      : []),
+    ...(options?.device
+      ? [
+          "- Mobile device work (when asked): `device_list` then `device_open` and use the returned `agent-device` command.",
+        ]
+      : []),
+    ...(options?.deferredProxyMcp ? [`- ${SUBAGENT_CODEX_DEFERRED_PROXY_INSTRUCTIONS}`] : []),
+  ];
+  return `\n\n${lines.join("\n")}\n`;
+}
+
 // ACP only: some ACP agents accept the injected MCP server but never expose
 // its tools, so they need the terminal transport other harnesses never use.
 const T3_CODE_ACP_MCP_FALLBACK_INSTRUCTIONS = `ACP fallback: if the T3 tools are absent and \`T3_ACP_MCP_NODE\` is present, call them through the terminal: \`ELECTRON_RUN_AS_NODE=1 "$T3_ACP_MCP_NODE" \${T3_ACP_MCP_ENTRYPOINT:+"$T3_ACP_MCP_ENTRYPOINT"} acp-mcp-call orchestrator_capabilities '{}'\` (\`T3_ACP_MCP_ENTRYPOINT\` is unset for a standalone executable). Delegate with \`acp-mcp-call delegate_task '{"task":"...","target":{"providerInstanceId":"...","model":"..."},"mode":"async","clientRequestId":"..."}'\`. On Windows, run \`T3_ACP_MCP_CALL\` instead and pipe the JSON to stdin, as in PowerShell \`'{}' | & $env:T3_ACP_MCP_CALL orchestrator_capabilities -\`, writing non-ASCII characters as \`\\uXXXX\` escapes.`;

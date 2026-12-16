@@ -17,6 +17,7 @@ import {
   recommendDiscussionFormat,
   resolveHostMember,
   resolveNextStep,
+  selectDeltaTurnsForMember,
 } from "./lunaDiscussion.ts";
 
 describe("lunaDiscussion shared helpers", () => {
@@ -327,5 +328,171 @@ describe("lunaDiscussion shared helpers", () => {
       flowText: "主持人拆解 → 并行调研 → 主持人汇总",
       summaryText: "最多 4 次发言",
     });
+  });
+
+  it("slices delta turns after lastSeenTurnId, excludes self replies, and deduplicates userInterjection", () => {
+    const turns: LunaDiscussion["turns"] = [
+      {
+        id: "t1",
+        round: 1,
+        phase: "discussing",
+        memberId: "m1",
+        memberLabel: "甲",
+        role: "member",
+        content: "甲第1轮",
+        createdAt: "2026-12-15T00:00:01.000Z",
+      },
+      {
+        id: "t2",
+        round: 1,
+        phase: "discussing",
+        memberId: "m2",
+        memberLabel: "乙",
+        role: "member",
+        content: "乙第1轮",
+        createdAt: "2026-12-15T00:00:02.000Z",
+      },
+      {
+        id: "t3",
+        round: 2,
+        phase: "discussing",
+        memberId: "m1",
+        memberLabel: "甲",
+        role: "member",
+        content: "甲第2轮",
+        createdAt: "2026-12-15T00:00:03.000Z",
+      },
+      {
+        id: "t4",
+        round: 2,
+        phase: "discussing",
+        memberLabel: "发起人",
+        role: "user",
+        content: "请补充容错方案",
+        createdAt: "2026-12-15T00:00:04.000Z",
+      },
+    ];
+
+    expect(
+      selectDeltaTurnsForMember({
+        turns,
+        lastSeenTurnId: "t2",
+        currentMemberId: "m1",
+        fallbackLimit: 16,
+      }).map((t) => t.id),
+    ).toEqual(["t4"]);
+
+    const discussion: LunaDiscussion = {
+      id: "disc-delta" as LunaDiscussion["id"],
+      title: "Delta",
+      topic: "Delta 切片",
+      format: "roundtable",
+      status: "active",
+      phase: "discussing",
+      round: 2,
+      maxRounds: 3,
+      requirements: { presets: [], custom: "" },
+      members: [
+        {
+          id: "m1",
+          label: "甲",
+          threadId: ThreadId.make("luna-disc:delta:m1"),
+          status: "idle",
+          lastSeenTurnId: "t2",
+        },
+        {
+          id: "m2",
+          label: "乙",
+          threadId: ThreadId.make("luna-disc:delta:m2"),
+          status: "idle",
+          lastSeenTurnId: "t4",
+        },
+      ],
+      turns,
+      createdAt: "2026-12-15T00:00:00.000Z",
+      updatedAt: "2026-12-15T00:00:04.000Z",
+    };
+
+    const m1Prompt = buildRoundtablePrompt({
+      discussion,
+      member: discussion.members[0]!,
+      isFirstTurnForMember: false,
+      userInterjection: "请补充容错方案",
+    });
+    expect(m1Prompt).not.toContain("甲第1轮");
+    expect(m1Prompt).not.toContain("乙第1轮");
+    expect(m1Prompt).not.toContain("甲第2轮");
+    expect(m1Prompt.split("请补充容错方案")).toHaveLength(2);
+    expect(m1Prompt).not.toContain("## 发起人刚补充的指令/提问");
+
+    const m2Prompt = buildRoundtablePrompt({
+      discussion,
+      member: discussion.members[1]!,
+      isFirstTurnForMember: false,
+    });
+    expect(m2Prompt).not.toContain("## 自你上次发言以来的新增讨论");
+  });
+
+  it("checks userInterjection dedup only against turnsShown after fallbackLimit truncation", () => {
+    const excessTurns: LunaDiscussion["turns"] = [
+      {
+        id: "t-old-user",
+        round: 1,
+        phase: "discussing",
+        memberLabel: "发起人",
+        role: "user",
+        content: "重点核对重试上限",
+        createdAt: "2026-12-15T00:00:00.000Z",
+      },
+      ...Array.from({ length: 18 }, (_, index) => ({
+        id: `t-peer-${index + 1}`,
+        round: 1,
+        phase: "discussing" as const,
+        memberId: "m2",
+        memberLabel: "乙",
+        role: "member" as const,
+        content: `补充发言 ${index + 1}`,
+        createdAt: `2026-12-15T00:01:${String(index).padStart(2, "0")}.000Z`,
+      })),
+    ];
+
+    const discussion: LunaDiscussion = {
+      id: "disc-delta-trunc" as LunaDiscussion["id"],
+      title: "Delta Truncation",
+      topic: "Delta 截断去重",
+      format: "roundtable",
+      status: "active",
+      phase: "discussing",
+      round: 2,
+      maxRounds: 3,
+      requirements: { presets: [], custom: "" },
+      members: [
+        {
+          id: "m1",
+          label: "甲",
+          threadId: ThreadId.make("luna-disc:delta-trunc:m1"),
+          status: "idle",
+        },
+        {
+          id: "m2",
+          label: "乙",
+          threadId: ThreadId.make("luna-disc:delta-trunc:m2"),
+          status: "idle",
+        },
+      ],
+      turns: excessTurns,
+      createdAt: "2026-12-15T00:00:00.000Z",
+      updatedAt: "2026-12-15T00:01:20.000Z",
+    };
+
+    const prompt = buildRoundtablePrompt({
+      discussion,
+      member: discussion.members[0]!,
+      isFirstTurnForMember: false,
+      userInterjection: "重点核对重试上限",
+    });
+    expect(prompt).not.toContain("t-old-user");
+    expect(prompt).not.toContain("补充发言 1\n");
+    expect(prompt).toContain("## 发起人刚补充的指令/提问\n重点核对重试上限");
   });
 });

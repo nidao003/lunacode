@@ -228,6 +228,27 @@ export const hiddenFromOutsideClients = (): boolean => {
   return scope === undefined || scope.thread !== undefined;
 };
 
+/** `McpSchema.EnabledWhen` for tools that act as the calling thread and require preview capability. */
+export const hiddenWithoutPreview = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("preview"));
+};
+
+/** `McpSchema.EnabledWhen` for tools that act as the calling thread and require device capability. */
+export const hiddenWithoutDevice = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.capabilities.has("device"));
+};
+
+/** `McpSchema.EnabledWhen` for thread-bound tools that delegated child threads must not see. */
+export const hiddenFromOutsideClientsAndSubagents = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope === undefined || (scope.thread !== undefined && scope.thread.subagent !== true);
+};
+
 /** `hiddenFromOutsideClients`, and hidden from a thread whose provider cannot hold for background work. */
 export const hiddenWithoutBackgroundWait = (): boolean => {
   const fiber = Fiber.getCurrent();
@@ -254,18 +275,25 @@ export const linkedCallersOnly = (): boolean => {
   return scope?.client?.linked === true;
 };
 
-/** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */
-export const hiddenWhileLinksOff = (): boolean => {
+/** `McpSchema.EnabledWhen` for tools that only serve links, hidden while links are off or caller is a subagent. */
+export const hiddenWhileLinksOffAndSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.linkedEnvironments !== false;
+  return scope?.linkedEnvironments !== false && scope?.thread?.subagent !== true;
 };
 
-/** `McpSchema.EnabledWhen` for thread group tools. Discovery only: the handler refuses the call too. */
-export const hiddenWhileThreadGroupsOff = (): boolean => {
+/** `McpSchema.EnabledWhen` for thread group tools, hidden while groups are off or caller is a subagent. */
+export const hiddenWhileThreadGroupsOffAndSubagents = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.threadGroups === true;
+  return scope?.threadGroups === true && scope?.thread?.subagent !== true;
+};
+
+/** `McpSchema.EnabledWhen` for visual flow authoring tools: enabled when Workflows is on and caller is not a subagent. */
+export const hiddenWhileWorkflowsOffAndSubagents = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.workflows === true && scope?.thread?.subagent !== true;
 };
 
 /** `McpSchema.EnabledWhen` for agent feedback tools, for every client including `t3 feedback`. */
@@ -287,6 +315,13 @@ export const hiddenWithoutForge = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.forge !== false;
+};
+
+/** `hiddenWithoutForge`, and hidden from delegated child threads. */
+export const hiddenWithoutForgeAndSubagents = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return scope?.forge !== false && scope?.thread?.subagent !== true;
 };
 
 export type McpCapabilityError<C extends McpCapability> = C extends "preview"

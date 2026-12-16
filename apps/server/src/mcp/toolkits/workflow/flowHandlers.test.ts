@@ -185,10 +185,10 @@ const makeHarness = Effect.fn("makeFlowToolkitHarness")(function* () {
 });
 
 describe("flow toolkit handlers", () => {
-  it("keeps t3_flow_* visible in normal chat threads", () => {
+  it("gates t3_flow_* behind Workflows enabled and hides them from subagents", () => {
     for (const tool of Object.values(FlowToolkit.tools)) {
       const enabledWhen = Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen);
-      expect(enabledWhen).toBeUndefined();
+      expect(enabledWhen).toBe(McpInvocationContext.hiddenWhileWorkflowsOffAndSubagents);
     }
   });
 

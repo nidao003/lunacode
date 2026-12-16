@@ -92,10 +92,15 @@ export interface LunaDiscussionTurnRunner {
     readonly discussion: LunaDiscussion;
     readonly member: LunaDiscussionMember;
     readonly prompt: string;
+    readonly resolveFullContextPrompt?: () => string;
     readonly agentStore: LunaDiscussionAgentLookup;
     readonly onAwaitingChange: (awaiting: boolean) => Effect.Effect<void, never>;
   }) => Effect.Effect<
-    { readonly content: string; readonly threadId?: ThreadId },
+    {
+      readonly content: string;
+      readonly threadId?: ThreadId;
+      readonly threadRecreated?: boolean;
+    },
     LunaDiscussionError
   >;
   readonly interruptMemberThread: (input: {
@@ -211,6 +216,7 @@ function withCleanMemberStatus(
       : {}),
     ...(member.model !== undefined ? { model: member.model } : {}),
     threadId: member.threadId,
+    ...(member.lastSeenTurnId !== undefined ? { lastSeenTurnId: member.lastSeenTurnId } : {}),
     status,
   };
 }
@@ -421,8 +427,9 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
         let runId: RunId | undefined;
         let targetThreadId = input.member.threadId;
         let actualProjectId = existingShell?.projectId ?? projectId;
+        const threadRecreated = !existingShell || existingShell.deletedAt !== null;
 
-        if (!existingShell || existingShell.deletedAt !== null) {
+        if (threadRecreated) {
           // Tombstoned threads keep their ids in the event store, so recreate under a fresh id.
           if (existingShell?.deletedAt !== null && existingShell !== null) {
             targetThreadId = makeLunaDiscussionMemberThreadId(
@@ -431,6 +438,9 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
             );
             actualProjectId = projectId;
           }
+          const effectivePrompt = input.resolveFullContextPrompt
+            ? input.resolveFullContextPrompt()
+            : input.prompt;
           const commandId = CommandId.make(yield* nextUuid);
           const messageId = MessageId.make(yield* nextUuid);
           const launched = yield* threadLaunchOpt.value
@@ -446,7 +456,7 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
               workspaceStrategy: { type: "root" },
               initialMessage: {
                 messageId,
-                text: input.prompt,
+                text: effectivePrompt,
                 attachments: [],
               },
               createdBy: "system",
@@ -536,6 +546,7 @@ const makeDefaultDiscussionRunner: Effect.Effect<LunaDiscussionTurnRunner> = Eff
         return {
           content: extracted || "（本轮未产出额外文本回复）",
           ...(targetThreadId !== input.member.threadId ? { threadId: targetThreadId } : {}),
+          threadRecreated,
         };
       }),
 
@@ -712,7 +723,12 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     readonly epoch: number;
     readonly targets: ReadonlyArray<{
       readonly memberId: string;
-      readonly buildPrompt: (latest: LunaDiscussion, member: LunaDiscussionMember) => string;
+      readonly tracksTranscript: boolean;
+      readonly buildPrompt: (
+        latest: LunaDiscussion,
+        member: LunaDiscussionMember,
+        options?: { readonly forceFullContext?: boolean },
+      ) => string;
     }>;
   }): Effect.fn.Return<{ readonly targetsCount: number; readonly succeededCount: number }> {
     if (currentEpoch(input.discussionId) !== input.epoch) {
@@ -741,13 +757,17 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           const latest = yield* loadById(input.discussionId);
           const member = latest.members.find((m) => m.id === target.memberId);
           if (!member) return;
+          const snapshotLastTurnId = latest.turns.at(-1)?.id;
           const prompt = target.buildPrompt(latest, member);
+          const resolveFullContextPrompt = () =>
+            target.buildPrompt(latest, member, { forceFullContext: true });
 
           const result = yield* runner
             .runMemberTurn({
               discussion: latest,
               member,
               prompt,
+              resolveFullContextPrompt,
               agentStore,
               onAwaitingChange: (awaiting) =>
                 mutateDiscussion(input.discussionId, (cur, nowIso) => ({
@@ -768,6 +788,9 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
             succeededCount += 1;
             const turnId = yield* nextUuid;
             const nextThreadId = result.success.threadId;
+            const nextLastSeenTurnId = target.tracksTranscript ? snapshotLastTurnId : undefined;
+            const shouldClearStaleCursor =
+              result.success.threadRecreated === true && nextLastSeenTurnId === undefined;
             yield* mutateDiscussion(input.discussionId, (cur, nowIso) => {
               const turn: LunaDiscussionTurn = {
                 id: turnId,
@@ -781,15 +804,20 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
               };
               return {
                 ...cur,
-                members: cur.members.map((m) =>
-                  m.id === member.id
-                    ? {
-                        ...m,
-                        ...(nextThreadId ? { threadId: nextThreadId } : {}),
-                        status: "done" as const,
-                      }
-                    : m,
-                ),
+                members: cur.members.map((m) => {
+                  if (m.id !== member.id) return m;
+                  const baseMember = shouldClearStaleCursor
+                    ? (({ lastSeenTurnId: _stale, ...rest }) => rest)(m)
+                    : m;
+                  return {
+                    ...baseMember,
+                    ...(nextThreadId ? { threadId: nextThreadId } : {}),
+                    ...(nextLastSeenTurnId !== undefined
+                      ? { lastSeenTurnId: nextLastSeenTurnId }
+                      : {}),
+                    status: "done" as const,
+                  };
+                }),
                 turns: [...cur.turns, turn],
                 updatedAt: nowIso,
               };
@@ -833,10 +861,12 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     const leadLatest = resolveHostMember(latest);
     if (!leadLatest) return;
 
+    const snapshotLastTurnId = latest.turns.at(-1)?.id;
     const prompt = buildConclusionPrompt({
       discussion: latest,
       synthesizer: leadLatest,
       isFirstTurnForMember: !hasMemberSpoken(latest, leadLatest.id),
+      lastSeenTurnId: leadLatest.lastSeenTurnId,
     });
 
     const res = yield* runner
@@ -844,6 +874,12 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
         discussion: latest,
         member: leadLatest,
         prompt,
+        resolveFullContextPrompt: () =>
+          buildConclusionPrompt({
+            discussion: latest,
+            synthesizer: leadLatest,
+            isFirstTurnForMember: true,
+          }),
         agentStore,
         onAwaitingChange: (awaiting) =>
           mutateDiscussion(discussionId, (d, nowIso) => ({
@@ -863,6 +899,8 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
     if (res._tag === "Success") {
       const text = res.success.content;
       const nextThreadId = res.success.threadId;
+      const shouldClearStaleCursor =
+        res.success.threadRecreated === true && snapshotLastTurnId === undefined;
       const turnId = yield* nextUuid;
       yield* mutateDiscussion(discussionId, (d, nowIso) => {
         const turn: LunaDiscussionTurn = {
@@ -880,15 +918,18 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           status: "concluded",
           phase: "done",
           conclusion: text,
-          members: d.members.map((m) =>
-            m.id === leadLatest.id
-              ? {
-                  ...m,
-                  ...(nextThreadId ? { threadId: nextThreadId } : {}),
-                  status: "done" as const,
-                }
-              : m,
-          ),
+          members: d.members.map((m) => {
+            if (m.id !== leadLatest.id) return m;
+            const baseMember = shouldClearStaleCursor
+              ? (({ lastSeenTurnId: _stale, ...rest }) => rest)(m)
+              : m;
+            return {
+              ...baseMember,
+              ...(nextThreadId ? { threadId: nextThreadId } : {}),
+              ...(snapshotLastTurnId !== undefined ? { lastSeenTurnId: snapshotLastTurnId } : {}),
+              status: "done" as const,
+            };
+          }),
           turns: [...d.turns, turn],
           updatedAt: nowIso,
         };
@@ -943,12 +984,14 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           targets: [
             {
               memberId: lead.id,
-              buildPrompt: (latest, member) =>
+              tracksTranscript: false,
+              buildPrompt: (latest, member, options) =>
                 buildResearchPlanPrompt({
                   discussion: latest,
                   leadMember: member,
                   investigators,
-                  isFirstTurnForMember: !hasMemberSpoken(latest, member.id),
+                  isFirstTurnForMember:
+                    options?.forceFullContext === true || !hasMemberSpoken(latest, member.id),
                 }),
             },
           ],
@@ -970,13 +1013,15 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           epoch,
           targets: investigators.map((member) => ({
             memberId: member.id,
-            buildPrompt: (latest, latestMember) =>
+            tracksTranscript: false,
+            buildPrompt: (latest, latestMember, options) =>
               buildResearchInvestigatePrompt({
                 discussion: latest,
                 member: latestMember,
                 assignment: assignments.get(latestMember.id) ?? disc.topic,
                 planSummary: planText || disc.topic,
-                isFirstTurnForMember: !hasMemberSpoken(latest, latestMember.id),
+                isFirstTurnForMember:
+                  options?.forceFullContext === true || !hasMemberSpoken(latest, latestMember.id),
               }),
           })),
         });
@@ -986,11 +1031,13 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           epoch,
           targets: disc.members.map((member) => ({
             memberId: member.id,
-            buildPrompt: (latest, latestMember) =>
+            tracksTranscript: false,
+            buildPrompt: (latest, latestMember, options) =>
               buildReviewInspectPrompt({
                 discussion: latest,
                 member: latestMember,
-                isFirstTurnForMember: !hasMemberSpoken(latest, latestMember.id),
+                isFirstTurnForMember:
+                  options?.forceFullContext === true || !hasMemberSpoken(latest, latestMember.id),
               }),
           })),
         });
@@ -1000,11 +1047,15 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           epoch,
           targets: disc.members.map((member) => ({
             memberId: member.id,
-            buildPrompt: (latest, latestMember) =>
+            tracksTranscript: true,
+            buildPrompt: (latest, latestMember, options) =>
               buildReviewRoundPrompt({
                 discussion: latest,
                 member: latestMember,
-                isFirstTurnForMember: !hasMemberSpoken(latest, latestMember.id),
+                isFirstTurnForMember:
+                  options?.forceFullContext === true || !hasMemberSpoken(latest, latestMember.id),
+                lastSeenTurnId:
+                  options?.forceFullContext === true ? undefined : latestMember.lastSeenTurnId,
               }),
           })),
         });
@@ -1014,11 +1065,15 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           epoch,
           targets: disc.members.map((member) => ({
             memberId: member.id,
-            buildPrompt: (latest, latestMember) =>
+            tracksTranscript: true,
+            buildPrompt: (latest, latestMember, options) =>
               buildRoundtablePrompt({
                 discussion: latest,
                 member: latestMember,
-                isFirstTurnForMember: !hasMemberSpoken(latest, latestMember.id),
+                isFirstTurnForMember:
+                  options?.forceFullContext === true || !hasMemberSpoken(latest, latestMember.id),
+                lastSeenTurnId:
+                  options?.forceFullContext === true ? undefined : latestMember.lastSeenTurnId,
               }),
           })),
         });
@@ -1249,11 +1304,15 @@ export const makeLunaDiscussionService = Effect.fn("makeLunaDiscussionService")(
           epoch,
           targets: targetMembers.map((m) => ({
             memberId: m.id,
-            buildPrompt: (latest, latestMember) =>
+            tracksTranscript: true,
+            buildPrompt: (latest, latestMember, options) =>
               buildRoundtablePrompt({
                 discussion: latest,
                 member: latestMember,
-                isFirstTurnForMember: !hasMemberSpoken(latest, latestMember.id),
+                isFirstTurnForMember:
+                  options?.forceFullContext === true || !hasMemberSpoken(latest, latestMember.id),
+                lastSeenTurnId:
+                  options?.forceFullContext === true ? undefined : latestMember.lastSeenTurnId,
                 userInterjection: input.content,
               }),
           })),

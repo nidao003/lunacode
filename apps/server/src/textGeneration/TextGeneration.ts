@@ -1,7 +1,13 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
+import type {
+  LunaOperationModelOverrides,
+  ModelSelection,
+  ProjectId,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import {
   isProviderAvailable,
   isProviderTextGenerationCapable,
@@ -21,6 +27,7 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
+import * as LunaTokenPolicyStore from "../lunacode/tokenPolicyStore.ts";
 
 export type {
   BranchNameGenerationInput,
@@ -67,11 +74,32 @@ const resolveInstance = (
     ),
   );
 
+function resolveOperationModelOverride(
+  operation: TextGenerationOp,
+  overrides: LunaOperationModelOverrides | undefined,
+): ModelSelection | undefined {
+  if (!overrides) return undefined;
+  switch (operation) {
+    case "generateThreadTitle":
+    case "generateBranchName":
+      return overrides.naming ?? undefined;
+    case "generateCommitMessage":
+      return overrides.commit ?? undefined;
+    case "generatePrContent":
+      return overrides.pullRequest ?? undefined;
+    case "generateTranscriptionPostProcessing":
+      return overrides.dictation ?? undefined;
+    case "generateReviewGuide":
+      return undefined;
+  }
+}
+
 /** @public */
 export const make = Effect.gen(function* () {
   const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
   const sourceControl = yield* SourceControlProviderRegistry.SourceControlProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
+  const lunaTokenPolicy = yield* Effect.serviceOption(LunaTokenPolicyStore.LunaTokenPolicyService);
   const installationGate = yield* ProviderInstallationGate.ProviderInstallationGate;
   const textGenerators = yield* TextGenerators.TextGenerators;
   const generate = Effect.fn("TextGeneration.generate")(function* <A>(
@@ -83,6 +111,13 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
+    if (Option.isSome(lunaTokenPolicy)) {
+      const policy = yield* lunaTokenPolicy.value.get().pipe(Effect.orElseSucceed(() => undefined));
+      const override = resolveOperationModelOverride(operation, policy?.operationModelOverrides);
+      if (override !== undefined) {
+        selection = override;
+      }
+    }
     const textGenerator = yield* textGenerators.runner(selection.instanceId);
     const rejectedId = selection.instanceId;
     if (textGenerator !== undefined && operation !== "generateReviewGuide") {

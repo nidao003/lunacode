@@ -43,9 +43,9 @@ it.each([
 
 it("aligns default mobile version and derived iOS/Android build numbers with LunaCode releases", async () => {
   const defaultConfig = await loadConfig(undefined);
-  expect(defaultConfig.version).toBe("1.3.1");
-  expect(defaultConfig.ios?.buildNumber).toBe("10301");
-  expect(defaultConfig.android?.versionCode).toBe(10301);
+  expect(defaultConfig.version).toBe("1.3.2");
+  expect(defaultConfig.ios?.buildNumber).toBe("10302");
+  expect(defaultConfig.android?.versionCode).toBe(10302);
 
   vi.stubEnv("T3CODE_MOBILE_VERSION", "0.2.5");
   const overriddenConfig = await loadConfig("production");

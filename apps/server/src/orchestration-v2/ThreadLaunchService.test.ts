@@ -11,6 +11,18 @@ import * as ServerConfig from "../config.ts";
 import { createPendingAttachmentId, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import { assert, it, vi } from "@effect/vitest";
+import {
+  type AutoNamingMode,
+  setAutoNamingModeOverride,
+} from "../lunacode/backgroundNamingPolicy.ts";
+
+function withAutoNamingMode<A, E, R>(mode: AutoNamingMode, effect: Effect.Effect<A, E, R>) {
+  return Effect.acquireUseRelease(
+    Effect.sync(() => setAutoNamingModeOverride(mode)),
+    () => effect,
+    (previous) => Effect.sync(() => setAutoNamingModeOverride(previous)),
+  );
+}
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   ChatAttachmentId,
@@ -904,100 +916,103 @@ it.effect("keeps native maintenance commands out of steering and restart message
 );
 
 it.effect("arms durable title generation after accepting the first message", () =>
-  Effect.gen(function* () {
-    const harness = makeHarness({
-      generateTitle: (input) =>
-        Effect.succeed({
-          title: input.previousTitle === undefined ? "Generated title" : "Regenerated title",
-        }),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
-      const input = {
-        ...launchInput({
-          command: "command:launch:title-generation",
-          thread: "thread:launch:title-generation",
-          message: "Generate my title",
-        }),
-        title: "Generate my title",
-        generateTitle: true,
-      };
-      const launched = yield* launches.launch(input);
-      const generationCommandId = input.commandId;
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        generateTitle: (input) =>
+          Effect.succeed({
+            title: input.previousTitle === undefined ? "Generated title" : "Regenerated title",
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const titleRegeneration = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+        const input = {
+          ...launchInput({
+            command: "command:launch:title-generation",
+            thread: "thread:launch:title-generation",
+            message: "Generate my title",
+          }),
+          title: "Generate my title",
+          generateTitle: true,
+        };
+        const launched = yield* launches.launch(input);
+        const generationCommandId = input.commandId;
 
-      const projection = yield* threads.getThreadProjection(launched.threadId);
-      assert.equal(projection.thread.title, "Generate my title");
-      assert.equal(projection.thread.titleRegeneration?.requestId, generationCommandId);
-      assert.deepEqual(
-        (yield* outbox.listByCommandId(generationCommandId)).map((effect) => effect.request),
-        [
-          {
-            type: "thread-title.generate",
-            kind: { type: "initial", messageId: MessageId.make("Generate my title:id") },
-          },
-        ],
-      );
-      yield* titleRegeneration.execute({
-        threadId: launched.threadId,
-        requestId: generationCommandId,
-        kind: { type: "initial", messageId: MessageId.make("Generate my title:id") },
-      });
-      const generated = yield* threads.getThreadProjection(launched.threadId);
-      assert.equal(generated.thread.title, "Generated title");
-      assert.deepEqual(
-        harness.generateThreadTitle.mock.calls[0]?.[0]?.modelSelection,
-        DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
-      );
+        const projection = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(projection.thread.title, "Generate my title");
+        assert.equal(projection.thread.titleRegeneration?.requestId, generationCommandId);
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(generationCommandId)).map((effect) => effect.request),
+          [
+            {
+              type: "thread-title.generate",
+              kind: { type: "initial", messageId: MessageId.make("Generate my title:id") },
+            },
+          ],
+        );
+        yield* titleRegeneration.execute({
+          threadId: launched.threadId,
+          requestId: generationCommandId,
+          kind: { type: "initial", messageId: MessageId.make("Generate my title:id") },
+        });
+        const generated = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(generated.thread.title, "Generated title");
+        assert.deepEqual(
+          harness.generateThreadTitle.mock.calls[0]?.[0]?.modelSelection,
+          DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+        );
 
-      const manualRequestId = CommandId.make("command:title-generation:manual");
-      yield* threads.dispatch({
-        type: "thread.metadata.update",
-        commandId: manualRequestId,
-        threadId: launched.threadId,
-        regenerateTitle: true,
-      });
-      assert.deepEqual(
-        (yield* outbox.listByCommandId(manualRequestId)).map((effect) => effect.request),
-        [{ type: "thread-title.generate", kind: { type: "regenerate" } }],
-      );
-      yield* titleRegeneration.execute({
-        threadId: launched.threadId,
-        requestId: manualRequestId,
-        kind: { type: "regenerate" },
-      });
-      const regenerated = yield* threads.getThreadProjection(launched.threadId);
-      assert.equal(regenerated.thread.title, "Regenerated title");
-      assert.equal(
-        harness.generateThreadTitle.mock.calls[1]?.[0]?.previousTitle,
-        "Generated title",
-      );
+        const manualRequestId = CommandId.make("command:title-generation:manual");
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: manualRequestId,
+          threadId: launched.threadId,
+          regenerateTitle: true,
+        });
+        assert.deepEqual(
+          (yield* outbox.listByCommandId(manualRequestId)).map((effect) => effect.request),
+          [{ type: "thread-title.generate", kind: { type: "regenerate" } }],
+        );
+        yield* titleRegeneration.execute({
+          threadId: launched.threadId,
+          requestId: manualRequestId,
+          kind: { type: "regenerate" },
+        });
+        const regenerated = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(regenerated.thread.title, "Regenerated title");
+        assert.equal(
+          harness.generateThreadTitle.mock.calls[1]?.[0]?.previousTitle,
+          "Generated title",
+        );
 
-      yield* threads.dispatch({
-        type: "thread.metadata.update",
-        commandId: CommandId.make("command:title-generation:user-rename"),
-        threadId: launched.threadId,
-        title: "Keep my title",
-      });
-      const renamed = yield* threads.getThreadProjection(launched.threadId);
-      yield* TestClock.adjust(Duration.seconds(1));
-      yield* threads.dispatch({
-        type: "thread.title.regeneration.complete",
-        commandId: CommandId.make("command:title-generation:stale-completion"),
-        threadId: launched.threadId,
-        requestId: generationCommandId,
-        title: "Stale generated title",
-      });
-      const afterStaleCompletion = yield* threads.getThreadProjection(launched.threadId);
-      assert.equal(afterStaleCompletion.thread.title, "Keep my title");
-      assert.equal(
-        DateTime.toEpochMillis(afterStaleCompletion.thread.updatedAt),
-        DateTime.toEpochMillis(renamed.thread.updatedAt),
-      );
-    }).pipe(Effect.provide(harness.layer));
-  }),
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:title-generation:user-rename"),
+          threadId: launched.threadId,
+          title: "Keep my title",
+        });
+        const renamed = yield* threads.getThreadProjection(launched.threadId);
+        yield* TestClock.adjust(Duration.seconds(1));
+        yield* threads.dispatch({
+          type: "thread.title.regeneration.complete",
+          commandId: CommandId.make("command:title-generation:stale-completion"),
+          threadId: launched.threadId,
+          requestId: generationCommandId,
+          title: "Stale generated title",
+        });
+        const afterStaleCompletion = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(afterStaleCompletion.thread.title, "Keep my title");
+        assert.equal(
+          DateTime.toEpochMillis(afterStaleCompletion.thread.updatedAt),
+          DateTime.toEpochMillis(renamed.thread.updatedAt),
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
 );
 
 it.effect("a rejected initial message leaves no title change and no new thread", () =>
@@ -1170,47 +1185,54 @@ it.effect.each([
 ] as const)(
   "names the temporary branch for $mode prefix '$prefix' (collision '$collision') when naming fails",
   (scenario) =>
-    Effect.gen(function* () {
-      const namingAttempted = yield* Deferred.make<void>();
-      const harness = makeHarness({
-        serverSettings: {
-          branchNamePrefix: "global-prefix",
-          projectSettingsOverrides: {
-            [projectId]: { branchNamingMode: scenario.mode, branchNamePrefix: scenario.prefix },
+    withAutoNamingMode(
+      "ai-merged",
+      Effect.gen(function* () {
+        const namingAttempted = yield* Deferred.make<void>();
+        const harness = makeHarness({
+          serverSettings: {
+            branchNamePrefix: "global-prefix",
+            projectSettingsOverrides: {
+              [projectId]: { branchNamingMode: scenario.mode, branchNamePrefix: scenario.prefix },
+            },
           },
-        },
-        hasCommit: ({ refName }) => Effect.succeed(refName === `refs/heads/${scenario.collision}`),
-        generateBranchName: () =>
-          Deferred.succeed(namingAttempted, undefined).pipe(
-            Effect.andThen(
-              Effect.fail(
-                new TextGenerationError({ operation: "generateBranchName", detail: "Unavailable" }),
+          hasCommit: ({ refName }) =>
+            Effect.succeed(refName === `refs/heads/${scenario.collision}`),
+          generateBranchName: () =>
+            Deferred.succeed(namingAttempted, undefined).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new TextGenerationError({
+                    operation: "generateBranchName",
+                    detail: "Unavailable",
+                  }),
+                ),
               ),
             ),
-          ),
-      });
-      yield* Effect.gen(function* () {
-        const launches = yield* ThreadLaunch.ThreadLaunchService;
-        const launched = yield* launches.launch(
-          launchInput({
-            command: "prefix-launch",
-            thread: "prefix-thread",
-            message: "Fix the parser",
-            workspace: { type: "worktree", baseRef: "main" },
-          }),
-        );
-        const projection = yield* preparationSettled(launched.threadId);
-        assert.match(projection.thread.branch!, scenario.expected);
-        yield* Deferred.await(namingAttempted);
-        assert.equal(projection.runs[0]?.status, "starting");
-        assert.equal(
-          harness.createWorktree.mock.calls[0]?.[0]?.newRefName,
-          projection.thread.branch,
-        );
-        assert.equal(harness.renameBranch.mock.calls.length, 0);
-        assert.isFalse(projection.turnItems.some((item) => item.type === "error"));
-      }).pipe(Effect.provide(harness.layer));
-    }),
+        });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const launched = yield* launches.launch(
+            launchInput({
+              command: "prefix-launch",
+              thread: "prefix-thread",
+              message: "Fix the parser",
+              workspace: { type: "worktree", baseRef: "main" },
+            }),
+          );
+          const projection = yield* preparationSettled(launched.threadId);
+          assert.match(projection.thread.branch!, scenario.expected);
+          yield* Deferred.await(namingAttempted);
+          assert.equal(projection.runs[0]?.status, "starting");
+          assert.equal(
+            harness.createWorktree.mock.calls[0]?.[0]?.newRefName,
+            projection.thread.branch,
+          );
+          assert.equal(harness.renameBranch.mock.calls.length, 0);
+          assert.isFalse(projection.turnItems.some((item) => item.type === "error"));
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
 );
 
 it.effect("renames a temporary branch with a configured prefix when generation succeeds", () => {
@@ -1218,28 +1240,31 @@ it.effect("renames a temporary branch with a configured prefix when generation s
     serverSettings: { branchNamingMode: "static", branchNamePrefix: "my-prefix" },
     generateBranchName: () => Effect.succeed({ branch: "my-prefix/fix-parser" }),
   });
-  return Effect.gen(function* () {
-    const launches = yield* ThreadLaunch.ThreadLaunchService;
-    const threads = yield* ThreadManagement.ThreadManagementService;
-    const launched = yield* launches.launch(
-      launchInput({
-        command: "prefix-rename",
-        thread: "prefix-rename-thread",
-        message: "Fix the parser",
-        workspace: { type: "worktree", baseRef: "main" },
-      }),
-    );
-    yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
-      Stream.filter((stored) => stored.commandId === "prefix-rename:branch-rename"),
-      Stream.runHead,
-    );
-    const projection = yield* threads.getThreadProjection(launched.threadId);
-    assert.equal(projection.thread.branch, "my-prefix/fix-parser");
-    assert.match(
-      harness.renameBranch.mock.calls[0]?.[0]?.oldBranch ?? "",
-      /^my-prefix\/[0-9a-f]{8}$/,
-    );
-  }).pipe(Effect.provide(harness.layer));
+  return withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "prefix-rename",
+          thread: "prefix-rename-thread",
+          message: "Fix the parser",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+      );
+      yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+        Stream.filter((stored) => stored.commandId === "prefix-rename:branch-rename"),
+        Stream.runHead,
+      );
+      const projection = yield* threads.getThreadProjection(launched.threadId);
+      assert.equal(projection.thread.branch, "my-prefix/fix-parser");
+      assert.match(
+        harness.renameBranch.mock.calls[0]?.[0]?.oldBranch ?? "",
+        /^my-prefix\/[0-9a-f]{8}$/,
+      );
+    }).pipe(Effect.provide(harness.layer)),
+  );
 });
 
 function scheduledTaskInput(id: string, targetProjectId: ProjectId) {
@@ -2554,45 +2579,48 @@ it.effect("shared intake preserves durable attachment bytes after a lost launch 
 });
 
 it.effect("cancels tracked setup before provider work is released", () =>
-  Effect.gen(function* () {
-    const entered = yield* Deferred.make<void>();
-    const renamed = yield* Deferred.make<void>();
-    const harness = makeHarness({
-      renameBranch: (input) =>
-        Deferred.succeed(renamed, undefined).pipe(Effect.as({ branch: input.newBranch })),
-      runSetup: () =>
-        Deferred.await(renamed).pipe(
-          Effect.andThen(Deferred.succeed(entered, undefined)),
-          Effect.andThen(Effect.never),
-        ),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const input = launchInput({
-        command: "launch:cancel-tracked",
-        thread: "thread:cancel-tracked",
-        message: "Start",
-        workspace: { type: "worktree", baseRef: "main" },
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const entered = yield* Deferred.make<void>();
+      const renamed = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        renameBranch: (input) =>
+          Deferred.succeed(renamed, undefined).pipe(Effect.as({ branch: input.newBranch })),
+        runSetup: () =>
+          Deferred.await(renamed).pipe(
+            Effect.andThen(Deferred.succeed(entered, undefined)),
+            Effect.andThen(Effect.never),
+          ),
       });
-      const launched = yield* launches.launch(input);
-      yield* Deferred.await(entered);
-      assert.equal((yield* tracker.get(launched.threadId))?.phase, "running");
-      assert.isTrue(yield* tracker.cancel(launched.threadId));
-      assert.equal((yield* tracker.get(launched.threadId))?.phase, "cancelled");
-      const projection = yield* threads.getThreadProjection(launched.threadId);
-      assert.equal(projection.runs[0]?.status, "failed");
-      assert.isNull(projection.thread.worktreePath);
-      assert.deepEqual(harness.deleteLocalBranch.mock.calls[0]?.[0], {
-        cwd: "/repo",
-        refName: "generated-branch",
-        force: true,
-      });
-      assert.isEmpty(yield* outbox.listByCommandId(CommandId.make(`${input.commandId}:release`)));
-    }).pipe(Effect.provide(harness.layer));
-  }),
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const input = launchInput({
+          command: "launch:cancel-tracked",
+          thread: "thread:cancel-tracked",
+          message: "Start",
+          workspace: { type: "worktree", baseRef: "main" },
+        });
+        const launched = yield* launches.launch(input);
+        yield* Deferred.await(entered);
+        assert.equal((yield* tracker.get(launched.threadId))?.phase, "running");
+        assert.isTrue(yield* tracker.cancel(launched.threadId));
+        assert.equal((yield* tracker.get(launched.threadId))?.phase, "cancelled");
+        const projection = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(projection.runs[0]?.status, "failed");
+        assert.isNull(projection.thread.worktreePath);
+        assert.deepEqual(harness.deleteLocalBranch.mock.calls[0]?.[0], {
+          cwd: "/repo",
+          refName: "generated-branch",
+          force: true,
+        });
+        assert.isEmpty(yield* outbox.listByCommandId(CommandId.make(`${input.commandId}:release`)));
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
 );
 
 // A project whose approved layout command leaves a line in `ran` each time it runs.
@@ -3059,134 +3087,143 @@ it.effect(
 );
 
 it.effect("starts the agent of a new worktree thread only after its branch is renamed", () =>
-  Effect.gen(function* () {
-    const branchNameStarted = yield* Deferred.make<void>();
-    const allowBranchName = yield* Deferred.make<void>();
-    const releasedAtRename = yield* Deferred.make<boolean>();
-    let releaseEffects: Effect.Effect<ReadonlyArray<unknown>> = Effect.succeed([]);
-    const harness = makeHarness({
-      generateBranchName: () =>
-        Deferred.succeed(branchNameStarted, undefined).pipe(
-          Effect.andThen(Deferred.await(allowBranchName)),
-          Effect.as({ branch: "generated-branch" }),
-        ),
-      renameBranch: (input) =>
-        Effect.suspend(() => releaseEffects).pipe(
-          Effect.flatMap((effects) => Deferred.succeed(releasedAtRename, effects.length > 0)),
-          Effect.as({ branch: input.newBranch }),
-        ),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const input = launchInput({
-        command: "launch:release-after-rename",
-        thread: "thread:release-after-rename",
-        message: "Start",
-        workspace: { type: "worktree", baseRef: "main" },
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const branchNameStarted = yield* Deferred.make<void>();
+      const allowBranchName = yield* Deferred.make<void>();
+      const releasedAtRename = yield* Deferred.make<boolean>();
+      let releaseEffects: Effect.Effect<ReadonlyArray<unknown>> = Effect.succeed([]);
+      const harness = makeHarness({
+        generateBranchName: () =>
+          Deferred.succeed(branchNameStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(allowBranchName)),
+            Effect.as({ branch: "generated-branch" }),
+          ),
+        renameBranch: (input) =>
+          Effect.suspend(() => releaseEffects).pipe(
+            Effect.flatMap((effects) => Deferred.succeed(releasedAtRename, effects.length > 0)),
+            Effect.as({ branch: input.newBranch }),
+          ),
       });
-      releaseEffects = outbox
-        .listByCommandId(CommandId.make(`${input.commandId}:release`))
-        .pipe(Effect.orDie);
-      const launched = yield* launches.launch(input);
-      yield* Deferred.await(branchNameStarted);
-      yield* tracker.stream(launched.threadId).pipe(
-        Stream.filter(
-          (snapshot) =>
-            snapshot?.stages.some(
-              (stage) => stage.id === "setup-script" && stage.status === "skipped",
-            ) === true,
-        ),
-        Stream.runHead,
-      );
-      yield* Deferred.succeed(allowBranchName, undefined);
-      assert.isFalse(
-        yield* Deferred.await(releasedAtRename),
-        "the agent's run was released while its branch still had the temporary name",
-      );
-    }).pipe(Effect.provide(harness.layer));
-  }),
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const input = launchInput({
+          command: "launch:release-after-rename",
+          thread: "thread:release-after-rename",
+          message: "Start",
+          workspace: { type: "worktree", baseRef: "main" },
+        });
+        releaseEffects = outbox
+          .listByCommandId(CommandId.make(`${input.commandId}:release`))
+          .pipe(Effect.orDie);
+        const launched = yield* launches.launch(input);
+        yield* Deferred.await(branchNameStarted);
+        yield* tracker.stream(launched.threadId).pipe(
+          Stream.filter(
+            (snapshot) =>
+              snapshot?.stages.some(
+                (stage) => stage.id === "setup-script" && stage.status === "skipped",
+              ) === true,
+          ),
+          Stream.runHead,
+        );
+        yield* Deferred.succeed(allowBranchName, undefined);
+        assert.isFalse(
+          yield* Deferred.await(releasedAtRename),
+          "the agent's run was released while its branch still had the temporary name",
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
 );
 
 it.effect("names a new worktree thread's branch while its worktree is being created", () =>
-  Effect.gen(function* () {
-    const branchNameStarted = yield* Deferred.make<void>();
-    const renamedTo = yield* Deferred.make<string>();
-    const harness = makeHarness({
-      generateBranchName: () =>
-        Deferred.succeed(branchNameStarted, undefined).pipe(
-          Effect.as({ branch: "generated-branch" }),
-        ),
-      createWorktree: (input) =>
-        Deferred.await(branchNameStarted).pipe(
-          Effect.as({
-            worktree: {
-              path: "/repo-worktrees/feature",
-              refName: input.newRefName,
-              headSha: "abc",
-            },
-          } as never),
-        ),
-      renameBranch: (input) =>
-        Deferred.succeed(renamedTo, input.newBranch).pipe(Effect.as({ branch: input.newBranch })),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      yield* launches.launch(
-        launchInput({
-          command: "launch:name-during-checkout",
-          thread: "thread:name-during-checkout",
-          message: "Start",
-          workspace: { type: "worktree", baseRef: "main" },
-        }),
-      );
-      assert.equal(yield* Deferred.await(renamedTo), "generated-branch");
-    }).pipe(Effect.provide(harness.layer));
-  }),
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const branchNameStarted = yield* Deferred.make<void>();
+      const renamedTo = yield* Deferred.make<string>();
+      const harness = makeHarness({
+        generateBranchName: () =>
+          Deferred.succeed(branchNameStarted, undefined).pipe(
+            Effect.as({ branch: "generated-branch" }),
+          ),
+        createWorktree: (input) =>
+          Deferred.await(branchNameStarted).pipe(
+            Effect.as({
+              worktree: {
+                path: "/repo-worktrees/feature",
+                refName: input.newRefName,
+                headSha: "abc",
+              },
+            } as never),
+          ),
+        renameBranch: (input) =>
+          Deferred.succeed(renamedTo, input.newBranch).pipe(Effect.as({ branch: input.newBranch })),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        yield* launches.launch(
+          launchInput({
+            command: "launch:name-during-checkout",
+            thread: "thread:name-during-checkout",
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        assert.equal(yield* Deferred.await(renamedTo), "generated-branch");
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
 );
 
 it.effect("starts the agent on the temporary branch when branch naming hangs", () =>
-  Effect.gen(function* () {
-    const branchNameStarted = yield* Deferred.make<void>();
-    const harness = makeHarness({
-      // A rate-limited provider retries until the CLI's own timeout, minutes later.
-      generateBranchName: (input) =>
-        Deferred.succeed(branchNameStarted, undefined).pipe(
-          Effect.andThen(Effect.never),
-          TextGenerationOperations.timeoutResponse({
-            operation: "generateBranchName",
-            responseTimeout: input.responseTimeout,
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const branchNameStarted = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        // A rate-limited provider retries until the CLI's own timeout, minutes later.
+        generateBranchName: (input) =>
+          Deferred.succeed(branchNameStarted, undefined).pipe(
+            Effect.andThen(Effect.never),
+            TextGenerationOperations.timeoutResponse({
+              operation: "generateBranchName",
+              responseTimeout: input.responseTimeout,
+            }),
+          ),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const launched = yield* launches.launch(
+          launchInput({
+            command: "launch:rename-hangs",
+            thread: "thread:rename-hangs",
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main" },
           }),
-        ),
-    });
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const launched = yield* launches.launch(
-        launchInput({
-          command: "launch:rename-hangs",
-          thread: "thread:rename-hangs",
-          message: "Start",
-          workspace: { type: "worktree", baseRef: "main" },
-        }),
-      );
-      yield* Deferred.await(branchNameStarted);
-      yield* TestClock.adjust("20 seconds");
-      yield* tracker.stream(launched.threadId).pipe(
-        Stream.filter((snapshot) => snapshot?.phase === "done"),
-        Stream.runHead,
-      );
-      assert.equal(harness.renameBranch.mock.calls.length, 0);
-      const projection = yield* threads.getThreadProjection(launched.threadId);
-      const notice = projection.turnItems.find((item) => item.type === "system_notice");
-      assert.include(
-        notice?.type === "system_notice" ? notice.message : "",
-        `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Timed out after 20 seconds.`,
-      );
-    }).pipe(Effect.provide(harness.layer));
-  }),
+        );
+        yield* Deferred.await(branchNameStarted);
+        yield* TestClock.adjust("20 seconds");
+        yield* tracker.stream(launched.threadId).pipe(
+          Stream.filter((snapshot) => snapshot?.phase === "done"),
+          Stream.runHead,
+        );
+        assert.equal(harness.renameBranch.mock.calls.length, 0);
+        const projection = yield* threads.getThreadProjection(launched.threadId);
+        const notice = projection.turnItems.find((item) => item.type === "system_notice");
+        assert.include(
+          notice?.type === "system_notice" ? notice.message : "",
+          `stays ${projection.thread.branch}. Text generation failed in generateBranchName: Timed out after 20 seconds.`,
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
 );
 
 it.effect.each([0])("releases an async setup before its completion with exit %s", (exitCode) =>
@@ -3496,4 +3533,135 @@ it.effect.each([{ requested: "werkstatt/baseline", blocking: "werkstatt" }])(
         yield* check(testCase.requested);
       }).pipe(Effect.provide(harness.layer));
     }),
+);
+
+it.effect("uses local deterministic naming in default mode with zero background LLM calls", () =>
+  Effect.gen(function* () {
+    const harness = makeHarness();
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const commandId = CommandId.make("launch:local-naming");
+      const launched = yield* launches.launch({
+        ...launchInput({
+          command: commandId,
+          thread: "thread:local-naming",
+          message: "Fix auth token refresh race condition",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+        title: "[Image #1] Fix auth token refresh race condition",
+        generateTitle: true,
+      });
+      const settled = yield* preparationSettled(launched.threadId);
+      assert.equal(harness.generateBranchName.mock.calls.length, 0);
+      assert.equal(harness.renameBranch.mock.calls.length, 0);
+      assert.match(settled.thread.branch ?? "", /^t3\/fix-auth-token-refresh-[0-9a-f]{8}$/);
+      assert.equal(settled.thread.title, "Fix auth token refresh race condition");
+      assert.isFalse(
+        (yield* outbox.listByCommandId(commandId)).some(
+          (effect) => effect.request.type === "thread-title.generate",
+        ),
+      );
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
+it.effect("merges worktree branch and title generation into one call in ai-merged mode", () =>
+  withAutoNamingMode(
+    "ai-merged",
+    Effect.gen(function* () {
+      const harness = makeHarness({
+        generateBranchName: () =>
+          Effect.succeed({
+            branch: "fix/auth-token-race",
+            title: "Fix Auth Token Refresh Race",
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const commandId = CommandId.make("launch:ai-merged-naming");
+        const launched = yield* launches.launch({
+          ...launchInput({
+            command: commandId,
+            thread: "thread:ai-merged-naming",
+            message: "Fix auth token refresh race condition",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+          generateTitle: true,
+        });
+        yield* preparationSettled(launched.threadId);
+        yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+          Stream.filter((stored) => stored.commandId === `${commandId}:branch-rename`),
+          Stream.runHead,
+        );
+        const settled = yield* threads.getThreadProjection(launched.threadId);
+        assert.equal(harness.generateBranchName.mock.calls.length, 1);
+        assert.equal(harness.generateBranchName.mock.calls[0]?.[0]?.includeTitle, true);
+        assert.equal(settled.thread.branch, "fix/auth-token-race");
+        assert.equal(settled.thread.title, "Fix Auth Token Refresh Race");
+        assert.equal(settled.thread.titleRenamed, false);
+        assert.isFalse(
+          (yield* outbox.listByCommandId(commandId)).some(
+            (effect) => effect.request.type === "thread-title.generate",
+          ),
+        );
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  ),
+);
+
+it.effect(
+  "does not overwrite a manual user rename committed before ai-merged branch naming settles",
+  () =>
+    withAutoNamingMode(
+      "ai-merged",
+      Effect.gen(function* () {
+        const allowBranchNameFinish = yield* Deferred.make<void>();
+        const branchNameStarted = yield* Deferred.make<void>();
+        const harness = makeHarness({
+          generateBranchName: () =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(branchNameStarted, undefined);
+              yield* Deferred.await(allowBranchNameFinish);
+              return {
+                branch: "fix/late-ai-branch",
+                title: "Stale AI Title",
+              };
+            }),
+        });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const commandId = CommandId.make("launch:ai-merged-manual-rename-race");
+          const launched = yield* launches.launch({
+            ...launchInput({
+              command: commandId,
+              thread: "thread:ai-merged-manual-rename-race",
+              message: "Fix late title race",
+              workspace: { type: "worktree", baseRef: "main" },
+            }),
+            generateTitle: true,
+          });
+          yield* Deferred.await(branchNameStarted);
+          yield* threads.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("user:manual-rename-mid-setup"),
+            threadId: launched.threadId,
+            title: "User Manual Title",
+          });
+          yield* Deferred.succeed(allowBranchNameFinish, undefined);
+          yield* preparationSettled(launched.threadId);
+          yield* threads.streamStoredEventsFrom({ threadId: launched.threadId }).pipe(
+            Stream.filter((stored) => stored.commandId === `${commandId}:branch-rename`),
+            Stream.runHead,
+          );
+          const settled = yield* threads.getThreadProjection(launched.threadId);
+          assert.equal(settled.thread.branch, "fix/late-ai-branch");
+          assert.equal(settled.thread.title, "User Manual Title");
+          assert.equal(settled.thread.titleRenamed, true);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+    ),
 );

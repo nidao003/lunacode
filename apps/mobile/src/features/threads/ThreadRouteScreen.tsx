@@ -809,6 +809,14 @@ function ThreadRouteContent(
         })
       : null,
   );
+  const lunaTokenPolicyQuery = useEnvironmentQuery(
+    selectedThread && typeof serverEnvironment.lunaTokenPolicy === "function"
+      ? serverEnvironment.lunaTokenPolicy({
+          environmentId: selectedThread.environmentId,
+          input: {},
+        })
+      : null,
+  );
   const resetLunaAutoCompactionFuse = useAtomCommand(
     serverEnvironment.resetLunaAutoCompactionFuse,
     {
@@ -1558,6 +1566,9 @@ function ThreadRouteContent(
           liveUsage: activeThreadLiveTokenUsage,
           model: activeThreadModelSelection.model,
           activeProviderThreadId: activeProviderThread?.id,
+          isSubagentThread: selectedThread.lineage.relationshipToParent === "subagent",
+          providerDriver,
+          tokenPolicy: lunaTokenPolicyQuery.data?.settings ?? null,
         });
 
         const supportsCompact =

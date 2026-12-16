@@ -4,7 +4,7 @@
   <strong>English</strong> · <a href="./lunacode.zh-CN.md">简体中文</a>
 </p>
 
-- **Version:** [LunaCode 1.3.0 release notes (English / 简体中文)](./releases/v1.3.0.md), based on upstream T3 Code v0.1.16.
+- **Version:** [LunaCode 1.3.2 release notes (English / 简体中文)](./releases/v1.3.2.md), based on upstream T3 Code v0.1.16.
 
 > **Upstream attribution:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an open-source fork of [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License).
 
@@ -96,6 +96,12 @@ Core algorithms live in `packages/client-runtime/src/lunacode/` and render nativ
 - **Overview, Agent Squads, Kanban & Read-Only Roundtable (`LUNA-025`, `LUNA-026`, `LUNA-028`, `LUNA-029`):** Adds top-level `/overview`, static `.md` agent profiles and Squads in `/agents`, dependency-guarded `/tasks` Kanban (`<stateDir>/lunacode/tasks/`), and strictly read-only multi-agent `/discussions` (`luna-disc:*`) without modifying `statev2.sqlite`.
 - **Usage Bento, 53w Heatmap & Account/Project Scoping (`LUNA-027`, `LUNA-034`):** Dual SVG Donut charts, 53-week 3-mode token activity heatmap, per-provider Bento cards, plus account (`instanceIds`) and project/worktree usage filtering and per-project cost breakdown across Web and Mobile.
 - **Live Permission Sync & Platform Hardening (`LUNA-030`, `LUNA-031`, `LUNA-033`):** Syncs runtime permission mode updates immediately mid-turn and on steer (`LUNA-031`), resolves native `*64.exe` launchers for Windows JetBrains IDEs (`LUNA-030`), and adds Windows 11 WCO titlebar insets plus active-model sub-provider grouping (`LUNA-033`).
+
+### End-to-End Token Cost Governance (`LUNA-035`–`LUNA-039`)
+
+- **Claude ToolSearch, Subagent 5m Cache & Isolated TextGeneration (`LUNA-035`):** Forces Claude ToolSearch (`ENABLE_TOOL_SEARCH=true`, `auto:5`) and `5m` subagent/discussion prompt-cache TTL; keeps auxiliary `--setting-sources ""` calls isolated while safely preserving user `env`/auth settings (`ANTHROPIC_BASE_URL`, `apiKeyHelper`, proxy) and stripping hooks/permissions/thinking on lightweight tasks.
+- **Zero-LLM Default Naming, Delta Discussions & Capability Pruning (`LUNA-036`–`LUNA-038`):** Defaults prompt suggestions to off (`false`) and thread/worktree naming to deterministic zero-LLM heuristics; delivers `/discussions` delta transcripts with `tracksTranscript` cursor guards; prunes inactive capability tools and parent-only orchestration tools from delegated subagents (with `< 1.5 KB` slim instructions and cache-safe proxy MCP for Copilot/Codex).
+- **Standalone Governance Center, Cost/Cache Inspector & Anti-Spin Guard (`LUNA-039`):** Persists `<stateDir>/lunacode/token-policy.json` (`lunaTokenPolicy.get/update` WS RPC, zero fields added to upstream `settings.ts`) with `eco` / `balanced` / `upstream` presets and per-operation model overrides across Web and Mobile; adds `5m`/`1h` cache write cost breakdown and `wakeOnComplete` / caller-scoped spin-wait warnings (`t3_thread_launch` / `t3_thread_wait`).
 
 ---
 
