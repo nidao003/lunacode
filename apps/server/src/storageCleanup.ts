@@ -1650,6 +1650,8 @@ const make = Effect.gen(function* () {
           FROM orchestration_v2_projection_threads t
           JOIN projection_projects p ON p.project_id = t.project_id
           WHERE t.deleted_at IS NOT NULL
+            AND CASE WHEN json_valid(t.payload_json)
+              THEN json_extract(t.payload_json, '$.worktreePath') END IS NOT NULL
         `.pipe(NodeSqliteClient.readOnly);
     // A deleted thread without a branch owns only a scratch folder; any other path is not its own.
     const deletedThreads = yield* Effect.filter(
@@ -2806,7 +2808,9 @@ const make = Effect.gen(function* () {
           const ordinalStart = ref.lastIndexOf("/") + 1;
           return (
             prefixes.has(ref.slice(0, ordinalStart)) &&
-            /^(0|[1-9]\d*)$/.test(ref.slice(ordinalStart))
+            (/^(0|[1-9]\d*)$/.test(ref.slice(ordinalStart)) ||
+              (scopeIdByPrefix.has(ref.slice(0, ordinalStart)) &&
+                /^[1-9]\d*-start$/.test(ref.slice(ordinalStart))))
           );
         });
         if (refs.length > 0) {
@@ -3040,7 +3044,7 @@ const make = Effect.gen(function* () {
 
   const start = Effect.fn("StorageCleanup.start")(function* () {
     const changes = yield* settingsService.subscribeChanges;
-    const events = engine.streamDomainEvents;
+    const events = engine.streamReactorEvents("lifecycle");
     let lastSettings = yield* settingsService.getSettings.pipe(Effect.orDie);
     yield* forkParked(
       requestSweep.pipe(
