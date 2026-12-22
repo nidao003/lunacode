@@ -21,7 +21,7 @@
 
 > **Fork Notice:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an independent open-source fork of [**T3 Code**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License). `main` is a read-only mirror of `upstream/main`; all LunaCode enhancements live on the [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) branch and maintain full database compatibility with `~/.t3/userdata`.
 
-> **Current version:** **LunaCode 1.3.2**, based on upstream **T3 Code v0.1.16**. Read the [bilingual release notes](./docs/releases/v1.3.2.md).
+> **Current version:** **LunaCode 1.4.0**, based on upstream **T3 Code v0.1.17**. Read the [bilingual release notes](./docs/releases/v1.4.0.md).
 
 LunaCode runs the coding agents already installed on your machine and unifies them across **Desktop**, **Web**, and **Mobile (iOS & Android)**. It supports Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, Kimi Code, and any [ACP](./docs/user/providers-acp.md) agent using your own subscriptions and credentials.
 
@@ -49,7 +49,7 @@ LunaCode runs the coding agents already installed on your machine and unifies th
 
 ### Detailed Feature Breakdown
 
-All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) (`LUNA-001`–`LUNA-039`, synced with upstream T3 Code `v0.1.16`) and detailed in the [LunaCode Guide](./docs/lunacode.md):
+All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) (`LUNA-001`–`LUNA-043`, synced with upstream T3 Code `v0.1.17`) and detailed in the [LunaCode Guide](./docs/lunacode.md):
 
 1. **Independent Identity, Chang'e Artwork & Safe Coexistence (`LUNA-001`, `LUNA-002`)**
    - Ships with independent macOS/Windows/Linux bundle ID (`com.nidao003.lunacode`) and mobile bundle ID (`com.nidao003.lunacode.mobile`), moon-themed icons (`assets/lunacode/`), and isolated `lunacode-v2` Electron state.
@@ -84,6 +84,13 @@ All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开�
 - Forces Claude ToolSearch (`ENABLE_TOOL_SEARCH=true`, `auto:5`), pins delegated subagents/discussions to `5m` prompt-cache TTL, and isolates auxiliary `ClaudeTextGeneration` calls while preserving user `env`/auth settings (`LUNA-035`).
 - Disables background prompt suggestions by default (`false`) and defaults automatic thread/worktree naming to deterministic zero-LLM heuristics with live `titleRenamed` protection (`LUNA-036`), paired with incremental `/discussions` delta transcripts (`LUNA-037`).
 - Prunes inactive capability tools and parent-only management tools from subagent `tools/list`, switches Copilot ACP and optional Codex `deferred-proxy` to cache-safe exposure, and adds the standalone `<stateDir>/lunacode/token-policy.json` Governance Center (`eco`/`balanced`/`upstream` presets + per-operation models + Web/Mobile Inspector cost/cache breakdown + `wakeOnComplete` / spin-wait guard) (`LUNA-038`, `LUNA-039`).
+
+11. **Chat Navigation, Image Annotation, CoW Worktrees & Micro-UX Pack (`LUNA-040`–`LUNA-043`)**
+
+- Searchable chat prompt index popover paired with a floating one-click return pill complementing upstream `TimelineMinimap` (`LUNA-040`).
+- Lazy-loaded image annotation modal supporting numbered pins, rectangle boxes, offscreen `<canvas>` PNG export, and structured `[图片标注]` prompt notes (`LUNA-041`).
+- Optional `.t3/worktree-include` fail-fast CoW (`cp -c -R` / `cp --reflink=always -R`) untracked dependency hydration and bounded reclaimed-byte logging on worktree cleanup (`LUNA-042`).
+- One-step `/plan <prompt>` switch-and-send, Codex OAuth copy-link button, read-only local storage disk breakdown card (`WS_METHODS.lunaStorageStats`), and `React.lazy` startup chunk guard (20/24 eager chunks) (`LUNA-043`).
 
 ---
 

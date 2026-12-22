@@ -4,7 +4,7 @@
   <strong>English</strong> · <a href="./lunacode.zh-CN.md">简体中文</a>
 </p>
 
-- **Version:** [LunaCode 1.3.2 release notes (English / 简体中文)](./releases/v1.3.2.md), based on upstream T3 Code v0.1.16.
+- **Version:** [LunaCode 1.4.0 release notes (English / 简体中文)](./releases/v1.4.0.md), based on upstream T3 Code v0.1.17.
 
 > **Upstream attribution:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an open-source fork of [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License).
 
@@ -103,6 +103,13 @@ Core algorithms live in `packages/client-runtime/src/lunacode/` and render nativ
 - **Zero-LLM Default Naming, Delta Discussions & Capability Pruning (`LUNA-036`–`LUNA-038`):** Defaults prompt suggestions to off (`false`) and thread/worktree naming to deterministic zero-LLM heuristics; delivers `/discussions` delta transcripts with `tracksTranscript` cursor guards; prunes inactive capability tools and parent-only orchestration tools from delegated subagents (with `< 1.5 KB` slim instructions and cache-safe proxy MCP for Copilot/Codex).
 - **Standalone Governance Center, Cost/Cache Inspector & Anti-Spin Guard (`LUNA-039`):** Persists `<stateDir>/lunacode/token-policy.json` (`lunaTokenPolicy.get/update` WS RPC, zero fields added to upstream `settings.ts`) with `eco` / `balanced` / `upstream` presets and per-operation model overrides across Web and Mobile; adds `5m`/`1h` cache write cost breakdown and `wakeOnComplete` / caller-scoped spin-wait warnings (`t3_thread_launch` / `t3_thread_wait`).
 
+### Chat Navigation, Image Annotation, CoW Worktrees & Micro-UX (`LUNA-040`–`LUNA-043`)
+
+- **Chat History Navigator (`LUNA-040`):** Adds a searchable user-prompt index popover and floating one-click return pill alongside upstream `TimelineMinimap`.
+- **Chat Image Annotation (`LUNA-041`):** Lazy-loaded modal triggered from the composer attachment strip with numbered pins, rectangle boxes, offscreen `<canvas>` PNG compositing, and structured `[图片标注]` prompt notes.
+- **CoW Worktree Hydration & Cleanup Space Summary (`LUNA-042`):** Complements upstream `CheckoutCloner` with optional `.t3/worktree-include` fail-fast CoW (`cp -c -R` / `cp --reflink=always -R`) hydration for untracked dependencies and bounded directory byte measurement logging reclaimed space on worktree removal.
+- **Micro-UX Pack & Startup Chunk Guard (`LUNA-043`):** Adds one-step `/plan <prompt>` switch-and-send, a Codex OAuth copy-link button, a read-only local storage disk breakdown card (`WS_METHODS.lunaStorageStats`), and `React.lazy` boundaries on heavy non-first-paint `lunacode/` dialogs and views (keeping startup eager chunks at 20/24).
+
 ---
 
 ## 5. Multi-Account Setup, Quotas & Compliance (`LUNA-006`, `LUNA-008`, `LUNA-009`, `LUNA-011`, `LUNA-013`)
@@ -110,7 +117,7 @@ Core algorithms live in `packages/client-runtime/src/lunacode/` and render nativ
 - **Strict official CLI/ACP compliance (`LUNA-011`):** Zero MITM proxying, zero Keyring/OAuth scraping, zero hardcoded OAuth secrets, zero UA spoofing, and zero background `TextGeneration` calls on personal subscriptions.
 - **Isolated account helper & per-account quota cards (`LUNA-006`):** Guides creation of isolated config homes (manual switching only, never auto-rotates) and displays per-account quota windows, upstream tier badges, and sibling comparisons.
 - **Kimi Code quota integration (`LUNA-009`):** Reads `{KIMI_CODE_HOME:-~/.kimi-code}/credentials/kimi-code.json` (`/me` & `/usages`) with POSIX file locking, Windows read-only protection, a 5-minute TTL cache, and `turn.agent_busy` steering/retry guards.
-- **Antigravity quota & session recovery (`LUNA-011`, `LUNA-013`):** Refreshes quotas strictly on manual **Refresh** via isolated `agy --print /usage --output-format json` (5-min cooldown + offline cache). Validates image/audio attachments before sending (rejecting empty files and Apple `CgBI` PNGs) and recovers automatically from `INVALID_MEDIA_INPUT` errors on the next turn.
+- **Antigravity quota & session recovery (`LUNA-011`, `LUNA-013`):** Refreshes quotas via isolated `agy usage --json` only when `usageAccess` permission is granted (5-min cooldown + offline cache). Validates image/audio attachments before sending (rejecting empty files and Apple `CgBI` PNGs) and recovers automatically from `INVALID_MEDIA_INPUT` errors on the next turn.
 - **OpenViking memory (`LUNA-008`, retired):** Handled exclusively by each agent CLI's native OpenViking plugin configured in `~/.openviking/ovcli.conf` to avoid duplicate injection or mismatched search thresholds.
 
 ---

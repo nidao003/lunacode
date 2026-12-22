@@ -4,7 +4,7 @@
   <a href="./lunacode.md">English</a> · <strong>简体中文</strong>
 </p>
 
-- **当前版本：** [LunaCode 1.3.2 中英文更新说明](./releases/v1.3.2.md)，已合并上游 T3 Code v0.1.16。
+- **当前版本：** [LunaCode 1.4.0 中英文更新说明](./releases/v1.4.0.md)，已合并上游 T3 Code v0.1.17。
 
 > **上游来源：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）基于 T3 Tools Inc. 开源项目 [**T3 Code (`pingdotgg/t3code`)**](https://github.com/pingdotgg/t3code)（MIT 协议）进行二开增强。
 
@@ -79,6 +79,11 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
   - **ToolSearch、5m 缓存锁与轻量隔离（`LUNA-035`）：** 强制 Claude 启用 `ENABLE_TOOL_SEARCH=true`（`auto:5`）并锁定委派子进程/群聊 `5m` Prompt Cache TTL；辅助 `ClaudeTextGeneration` 在隔离主环境的同时保留用户 `env`/鉴权配置并剥离 Hooks/权限弹窗/轻量思考。
   - **零 LLM 默认命名、增量群聊与按需裁剪（`LUNA-036`–`LUNA-038`）：** 默认关闭后台提示词建议并与 `ServerSettings` 双向同步，自动命名默认走零 LLM 确定性策略；`/discussions` 启用增量 Delta 传送与显式游标防漏读；按能力/层级裁剪 MCP `tools/list` 与精简子进程指令，并将 Copilot ACP 与可选 Codex 切至缓存友好的代理暴露。
   - **独立治理中心、费用透视与防空等守卫（`LUNA-039`）：** 在 `<stateDir>/lunacode/token-policy.json` 独立维护三档预设（`eco`/`balanced`/`upstream`）与分操作轻量模型矩阵，在全端只读弹窗呈现 `5m`/`1h` 写入缓存与成本估算，并为 `t3_thread_launch` / `t3_thread_wait` 补充 `wakeOnComplete` 事件唤醒与防空等退避警告。
+- **对话导航、图片标注、CoW 工作树与高频微体验包（`LUNA-040`–`LUNA-043`）：**
+  - **对话历史导航器（`LUNA-040`）：** 配合上游 `TimelineMinimap`，增加可搜索的用户提问索引浮层与一键「返回原位」悬浮胶囊。
+  - **聊天图片标注（`LUNA-041`）：** 从输入框图片附件条唤起的懒加载弹窗，支持编号图钉、矩形框选、离屏 `<canvas>` 合成导出 PNG 与结构化 `[图片标注]` 附注。
+  - **CoW 工作树依赖水合与清理空间统计（`LUNA-042`）：** 在上游 `CheckoutCloner` 之外支持可选 `.t3/worktree-include` 的 fail-fast CoW（`cp -c -R` / `cp --reflink=always -R`）未跟踪依赖水合，并在移除工作树时记录有界统计的回收字节数。
+  - **微体验包与启动 chunk 守卫（`LUNA-043`）：** 支持 `/plan <prompt>` 一步切换 Plan 模式并发送、Codex OAuth「复制登录链接」按钮、只读本地磁盘占用拆解卡片（`WS_METHODS.lunaStorageStats`），并对重型非首屏 `lunacode/` 弹窗/视图启用 `React.lazy`（启动 chunk 维持 20/24）。
 
 ---
 
@@ -87,7 +92,7 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
 - **官方订阅红线（`LUNA-011`）：** 100% 走官方 CLI/ACP 通道；禁止读取私密 Keyring/OAuth token、禁止硬编码第三方 CLI 密钥、禁止伪造 UA/IDE 身份、禁止在个人订阅上隐藏发起辅助 LLM 调用。
 - **手动多账号隔离与分账号配额视图（`LUNA-006`）：** 引导创建隔离配置目录（严格手动切换，不做号池轮询），模型选择器与侧边栏直接展示单账号余量与订阅档位徽章。
 - **Kimi Code 合规配额接入（`LUNA-009`）：** 基于官方凭据文件配合 POSIX 文件锁与 Windows 只读保护读取 `/me` 和 `/usages`，带 5 分钟缓存和单轮防并发忙碌守卫。
-- **Antigravity 手动刷限与媒体防毒（`LUNA-011`, `LUNA-013`）：** 仅用户点击刷新时在隔离 `HOME` 下执行 `agy --print /usage --output-format json`（5 分钟冷却 + 本地离线缓存）；发送附件前拦截空文件、坏图头和苹果 iOS 私有 `CgBI` PNG，一旦触发 `INVALID_MEDIA_INPUT` 自动标记损坏并在下一轮无感重建健康会话。
+- **Antigravity 配额与媒体防毒（`LUNA-011`, `LUNA-013`）：** 仅在授予 `usageAccess` 权限后于隔离 `HOME` 下执行 `agy usage --json`（5 分钟冷却 + 本地离线缓存）；发送附件前拦截空文件、坏图头和苹果 iOS 私有 `CgBI` PNG，一旦触发 `INVALID_MEDIA_INPUT` 自动标记损坏并在下一轮无感重建健康会话。
 - **OpenViking 云端记忆（`LUNA-008`，已下线）：** 由各 Agent CLI 自带插件通过 `~/.openviking/ovcli.conf` 统一处理，不再在 LunaCode 内重复实现。
 
 ---

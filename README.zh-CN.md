@@ -21,7 +21,7 @@
 
 > **Fork 声明：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）是基于 T3 Tools Inc. 开源项目 [**T3 Code**](https://github.com/pingdotgg/t3code)（MIT 协议）的独立分支。`main` 分支仅作为上游 `upstream/main` 的只读镜像；所有二开定制均位于 [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) 分支，并与官方 `~/.t3/userdata` 保持双向兼容。
 
-> **当前版本：** **LunaCode 1.3.2**，已合并上游 **T3 Code v0.1.16**。查看[中英文版本更新说明](./docs/releases/v1.3.2.md)。
+> **当前版本：** **LunaCode 1.4.0**，已合并上游 **T3 Code v0.1.17**。查看[中英文版本更新说明](./docs/releases/v1.4.0.md)。
 
 LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面端）**、**Web** 与 **Mobile（iOS / Android）** 一致的控制界面。支持 Claude Code、Codex、Cursor、OpenCode、Grok Build、Antigravity、Kiro、Pi、Muse Code、fx、Kimi Code 及所有兼容 [ACP](./docs/user/providers-acp.md) 的 Agent，完全使用你自己的官方订阅与凭据。
 
@@ -47,7 +47,7 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | **多账号与订阅合规**     | 配额聚合展示                                        | 严格遵守官方 ToS（零流量劫持/零私钥抓取/零自动轮询号池），提供手动隔离多账号向导、分账号配额拆解与订阅档位徽章、Kimi Code 合规配额读取、Antigravity 手动刷新与 `CgBI`/媒体坏图防毒与自动会话重建                                                                            |
 | **更新渠道与多平台发布** | `pingdotgg/t3code` Releases                         | 切换至 `nidao003/lunacode` GitHub Releases，并由 GitHub Actions 自动产出全端安装包及 `linux/amd64` / `linux/arm64` 多架构 Docker Hub 镜像                                                                                                                                   |
 
-### 已实现二开能力详述（`LUNA-001`–`LUNA-039`，已同步上游 `v0.1.16`）
+### 已实现二开能力详述（`LUNA-001`–`LUNA-043`，已同步上游 `v0.1.17`）
 
 完整清单与冲突策略见 [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开定制清单customizations-ledger) 及 [LunaCode 完整指南](./docs/lunacode.zh-CN.md)：
 
@@ -76,6 +76,13 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 - 强制启用 Claude ToolSearch（`ENABLE_TOOL_SEARCH=true`, `auto:5`）、锁定委派子进程/群聊 `5m` Prompt Cache TTL，并在隔离辅助 `ClaudeTextGeneration` 调用时完整保留用户 `env`/鉴权配置（`LUNA-035`）。
 - 默认关闭高耗提示词建议（`false`）且自动线程/worktree 命名默认走零 LLM 确定性策略（合并 AI 模式保护用户手改标题，`LUNA-036`）；`/discussions` 群聊启用增量 Delta 传送与显式游标防漏读，修复接力 Token 预算膨胀（`LUNA-037`）。
 - 按会话活跃能力与委派层级裁剪 MCP `tools/list` 及精简子进程指令、切换 Copilot/Codex 为缓存友好代理暴露，并落地独立 `<stateDir>/lunacode/token-policy.json` 治理中心（`eco`/`balanced`/`upstream`、分操作轻量模型、Web/Mobile 缓存费用透视与 `wakeOnComplete` 防空等守卫，`LUNA-038`, `LUNA-039`）。
+
+11. **对话导航、图片标注、CoW 工作树与高频微体验包（`LUNA-040`–`LUNA-043`）**
+
+- 在上游 `TimelineMinimap` 基础上补充可搜索的用户提问索引浮层与一键「返回原位」悬浮胶囊（`LUNA-040`）。
+- 懒加载图片标注弹窗：支持编号图钉、矩形框选、离屏 `<canvas>` PNG 合成导出与结构化 `[图片标注]` 提示词附注（`LUNA-041`）。
+- 支持可选 `.t3/worktree-include` 的 fail-fast CoW（`cp -c -R` / `cp --reflink=always -R`）未跟踪依赖水合，以及工作树清理时的有界回收空间日志统计（`LUNA-042`）。
+- 新增 `/plan <prompt>` 一步切换并发送、Codex OAuth「复制登录链接」按钮、只读本地磁盘占用拆解卡片（`WS_METHODS.lunaStorageStats`），并对重型弹窗/视图实施 `React.lazy` 启动 chunk 守卫（启动加载 20/24）（`LUNA-043`）。
 
 ---
 
