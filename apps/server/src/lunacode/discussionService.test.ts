@@ -33,7 +33,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
@@ -47,7 +47,7 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import { makeLunaAgentStore } from "./agentPresetStore.ts";
 import {
   makeLunaDiscussionService,
@@ -535,16 +535,16 @@ it.live(
           instanceId: ProviderInstanceId,
           driver: ProviderDriverKind,
           replyPrefix: string,
-        ): ProviderAdapter.ProviderAdapterV2["Service"] => ({
+        ): ProviderAdapter.ProviderAdapter["Service"] => ({
           instanceId,
           driver,
-          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilitiesV2),
+          getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
           planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
           openSession: (sessionInput) =>
             Effect.gen(function* () {
               const now = yield* DateTime.now;
-              const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
-              const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+              const events = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterEvent>();
+              const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
                 instanceId,
                 driver,
                 providerSessionId: sessionInput.providerSessionId,
@@ -555,7 +555,7 @@ it.live(
                   status: "ready" as const,
                   cwd: sessionInput.runtimePolicy.cwd ?? dir,
                   model: sessionInput.modelSelection.model,
-                  capabilities: ClaudeProviderCapabilitiesV2,
+                  capabilities: ClaudeProviderCapabilities,
                   createdAt: now,
                   updatedAt: now,
                   lastError: null,

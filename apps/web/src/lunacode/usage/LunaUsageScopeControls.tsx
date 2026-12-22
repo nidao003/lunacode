@@ -32,7 +32,8 @@ import { PROVIDER_PRESENTATION } from "../../components/usage/usageProviders";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { useProjects } from "../../state/entities";
 import { environmentPresentations } from "../../state/presentation";
-import type { EnvironmentUsageStatus, UsageScopeFilter } from "../../state/usage";
+import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
+import type { UsageScopeFilter } from "../../state/usage";
 import { cn } from "~/lib/utils";
 
 export interface LunaUsageScopeState {

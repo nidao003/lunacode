@@ -22,7 +22,8 @@ import { useEnvironments } from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { formatDateTimeTimestamp, formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { useUiStateStore } from "../../uiStateStore";
 import { cn } from "~/lib/utils";
 import { LunaOverviewApprovalRow } from "./LunaOverviewApprovalRow";
@@ -245,7 +246,7 @@ export function LunaOverviewNowTab() {
                     </div>
                     <p className="truncate text-2xs text-muted-foreground">
                       {item.projectName} · {item.thread.runtime?.providerName ?? "智能体"} ·{" "}
-                      {formatRelativeTimeLabel(item.thread.updatedAt)}
+                      {formatRelativeTimeLabel(item.thread.updatedAt, messages)}
                     </p>
                   </div>
                   <Link
@@ -365,6 +366,7 @@ export function LunaOverviewNowTab() {
                       {item.projectName} · 完成于{" "}
                       {formatRelativeTimeLabel(
                         item.thread.latestRun?.completedAt ?? item.thread.updatedAt,
+                        messages,
                       )}
                     </p>
                   </div>

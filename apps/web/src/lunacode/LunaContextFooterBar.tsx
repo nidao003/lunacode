@@ -1,7 +1,12 @@
 import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
-import { useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { LunaContextInspectorDialog } from "./LunaContextInspectorDialog";
+
+const LazyLunaContextInspectorDialog = lazy(() =>
+  import("./LunaContextInspectorDialog").then((m) => ({
+    default: m.LunaContextInspectorDialog,
+  })),
+);
 import {
   type LunaContextHealthAdvisory,
   type LunaContextTelemetry,
@@ -179,21 +184,25 @@ export function LunaContextFooterBar({
         </Tooltip>
       ) : null}
 
-      <LunaContextInspectorDialog
-        open={inspectorOpen}
-        onOpenChange={setInspectorOpen}
-        telemetry={telemetry}
-        cacheNowMs={nowMs}
-        canCompact={canCompact}
-        compactDisabledReason={canCompact ? null : compactTooltip}
-        providerDriver={providerDriver}
-        healthAdvisory={healthAdvisory}
-        threadState={threadState}
-        onCompactContext={onCompactContext}
-        onBuildHandoff={onBuildHandoff}
-        onOpenHandoffThread={onOpenHandoffThread}
-        onResetFuse={onResetFuse}
-      />
+      {inspectorOpen ? (
+        <Suspense fallback={null}>
+          <LazyLunaContextInspectorDialog
+            open={inspectorOpen}
+            onOpenChange={setInspectorOpen}
+            telemetry={telemetry}
+            cacheNowMs={nowMs}
+            canCompact={canCompact}
+            compactDisabledReason={canCompact ? null : compactTooltip}
+            providerDriver={providerDriver}
+            healthAdvisory={healthAdvisory}
+            threadState={threadState}
+            onCompactContext={onCompactContext}
+            onBuildHandoff={onBuildHandoff}
+            onOpenHandoffThread={onOpenHandoffThread}
+            onResetFuse={onResetFuse}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

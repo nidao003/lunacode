@@ -52,6 +52,7 @@ function makeMerged(overrides: Partial<MergedUsage> = {}): MergedUsage {
       modelPricedShare: 1,
       unpricedShare: 0,
       cacheSavingsUsd: 18.4,
+      cacheSavingsStatus: "complete",
     },
     categoryCost: { input: 2, cacheRead: 4, cacheWrite: 1, output: 5.5, unsplit: 0 },
     speedCost: { standard: 12.5, fast: 0, ultrafast: 0, premium: 0 },

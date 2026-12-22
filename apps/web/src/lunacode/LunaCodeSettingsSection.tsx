@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { resolveCloudAuthMode } from "~/cloud/publicConfig";
 import { LunaAutoCompactionSettingsCard } from "./LunaAutoCompactionSettingsCard";
 import { LunaServerUrlConfigCard } from "./LunaServerUrlConfigCard";
+import { LunaStorageStatsCard } from "./LunaStorageStatsCard";
 import { LunaTokenGovernancePanel } from "./settings/LunaTokenGovernancePanel";
 import { DEFAULT_COMPACT_TEMPLATE_TEXT, useLunaPreferences } from "./preferences";
 
@@ -329,6 +330,8 @@ export function LunaCodeSettingsSection() {
           </p>
         </div>
       </SettingsGroup>
+
+      <LunaStorageStatsCard />
     </SettingsSection>
   );
 }

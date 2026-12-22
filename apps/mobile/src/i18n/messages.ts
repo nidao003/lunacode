@@ -1,5 +1,5 @@
 import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
-import { getCurrentMessages, mFallback, type M } from "gt-react-native";
+import { mSource, type M } from "gt-react-native";
 
 export type MessageResolver = M;
 
@@ -9,6 +9,6 @@ export type MessageResolver = M;
  * English when no I18nProvider is mounted, which is also all a unit test without one gets.
  */
 export const m = ((message, values) => {
-  const rendered = (getCurrentMessages() ?? mFallback)(message, values);
+  const rendered = mSource(message, values);
   return typeof rendered === "string" ? rebrandTextToLunaCode(rendered) : rendered;
 }) as M;

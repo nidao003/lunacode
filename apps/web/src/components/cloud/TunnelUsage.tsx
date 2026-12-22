@@ -1,11 +1,11 @@
 import { T3CHAT_PLAN_TUNNEL_LIMITS } from "@t3tools/contracts/relay";
 import { TriangleAlertIcon } from "lucide-react";
-import { msg, T, useGT } from "gt-react";
+import { mSource, msg, T, useGT } from "gt-react";
 import type { ReactNode } from "react";
 
 import type { ManagedTunnelUpgrade } from "../../cloud/managedRelayState";
 import { resolveCloudAuthMode } from "../../cloud/publicConfig";
-import { m, type MessageResolver } from "../../i18n/messages";
+import { type MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { LunaTunnelLimitNotice } from "../../lunacode/LunaTunnelLimitNotice";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "../ui/alert";
@@ -20,7 +20,7 @@ export const T3CHAT_SUBSCRIPTION_URL = "https://t3.chat/settings/subscription";
 /** Components pass `useMessages()` so the copy follows a language switch. */
 export function tunnelUpgradeCopy(
   upgrade: Exclude<ManagedTunnelUpgrade, null>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   const { pro, premier } = T3CHAT_PLAN_TUNNEL_LIMITS;
   switch (upgrade) {

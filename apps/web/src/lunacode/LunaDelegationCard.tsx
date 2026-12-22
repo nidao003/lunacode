@@ -20,7 +20,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { BotIcon, CheckIcon, GitForkIcon, MessageSquareIcon, SquareIcon } from "lucide-react";
-import { use, useState } from "react";
+import { lazy, Suspense, use, useState } from "react";
 
 import { SideThreadsOpenContext, useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
 import { cn } from "~/lib/utils";
@@ -38,8 +38,12 @@ import { AgentElapsed } from "../components/chat/AgentElapsed";
 import { SubagentTooltipContent } from "../components/chat/SubagentTooltipContent";
 import { EnvironmentSubagentAvatar } from "../components/chat/V2LifecycleRow";
 import { ThreadHoverCardPopup } from "../components/ThreadHoverCard";
-import { LunaDelegationDialog } from "./LunaDelegationDialog";
 import { useLunaDelegationFocusStore } from "./lunaDelegationFocusStore";
+const LazyLunaDelegationDialog = lazy(() =>
+  import("./LunaDelegationDialog").then((m) => ({
+    default: m.LunaDelegationDialog,
+  })),
+);
 import {
   canStopDelegatedSubagent,
   formatDelegationGoalSnippet,
@@ -321,30 +325,32 @@ export function LunaDelegationCard(props: {
         </footer>
       </article>
       {followUpOpen ? (
-        <LunaDelegationDialog
-          open={followUpOpen}
-          onOpenChange={setFollowUpOpen}
-          environmentId={environmentId}
-          parentThreadId={props.parentRef.threadId}
-          projectId={parentThread?.projectId ?? null}
-          canDelegateOnThread
-          offersWorktree={Boolean(parentProject?.workspaceRoot || parentThread?.worktreePath)}
-          defaultModelSelection={parentThread?.modelSelection ?? null}
-          initialModelSelection={
-            agent?.modelSelection ??
-            childThread?.modelSelection ??
-            parentThread?.modelSelection ??
-            null
-          }
-          initialTitle={`追问：${title}`}
-          initialExtraContext={[
-            `上次委派任务：${title}`,
-            goalText ? `原始目标：${goalText.slice(0, 400)}` : null,
-            rawResult ? `上次结论摘要：${rawResult.slice(0, 600)}` : null,
-          ]
-            .filter((line): line is string => Boolean(line))
-            .join("\n")}
-        />
+        <Suspense fallback={null}>
+          <LazyLunaDelegationDialog
+            open={followUpOpen}
+            onOpenChange={setFollowUpOpen}
+            environmentId={environmentId}
+            parentThreadId={props.parentRef.threadId}
+            projectId={parentThread?.projectId ?? null}
+            canDelegateOnThread
+            offersWorktree={Boolean(parentProject?.workspaceRoot || parentThread?.worktreePath)}
+            defaultModelSelection={parentThread?.modelSelection ?? null}
+            initialModelSelection={
+              agent?.modelSelection ??
+              childThread?.modelSelection ??
+              parentThread?.modelSelection ??
+              null
+            }
+            initialTitle={`追问：${title}`}
+            initialExtraContext={[
+              `上次委派任务：${title}`,
+              goalText ? `原始目标：${goalText.slice(0, 400)}` : null,
+              rawResult ? `上次结论摘要：${rawResult.slice(0, 600)}` : null,
+            ]
+              .filter((line): line is string => Boolean(line))
+              .join("\n")}
+          />
+        </Suspense>
       ) : null}
     </>
   );

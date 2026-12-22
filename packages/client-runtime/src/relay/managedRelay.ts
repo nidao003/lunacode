@@ -371,7 +371,7 @@ export class ManagedRelayDpopSigner extends Context.Service<
   }
 >()("@t3tools/client-runtime/relay/managedRelay/ManagedRelayDpopSigner") {}
 
-export const MANAGED_RELAY_REQUEST_TIMEOUT_MS = 10_000;
+const MANAGED_RELAY_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface ManagedRelayAccessTokenCacheEntry {
   readonly accountId: string;
@@ -634,9 +634,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   const signer = yield* ManagedRelayDpopSigner;
   const httpClient = yield* HttpClient.HttpClient;
   const initialTokens = options.accessTokenStore ? yield* options.accessTokenStore.load : [];
-  const cachedTokens = yield* SynchronizedRef.make<
-    ReadonlyArray<ManagedRelayAccessTokenCacheEntry>
-  >(initialTokens.filter((token) => token.clientId === options.clientId));
+  const cachedTokens = yield* SynchronizedRef.make<{
+    readonly generation: number;
+    readonly tokens: ReadonlyArray<ManagedRelayAccessTokenCacheEntry>;
+  }>({
+    generation: 0,
+    tokens: initialTokens.filter((token) => token.clientId === options.clientId),
+  });
+  // Keep lookups off the unlocked cache path while a reset is waiting on or clearing the store.
+  let resetsInFlight = 0;
 
   const createTarget = (relayUrl: string) =>
     Effect.map(
@@ -753,6 +759,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   const obtainAccessToken = Effect.fn("clientRuntime.managedRelay.obtainAccessToken")(
     function* (input: {
       readonly target: RelayTarget;
+      readonly startGeneration: number;
       readonly clerkToken: string;
       readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
       readonly thumbprint: string;
@@ -788,19 +795,24 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
         scopes: input.scopes,
         nowMillis,
       };
-      const cached = (yield* SynchronizedRef.get(cachedTokens)).find((token) =>
-        tokenMatches(token, match),
-      );
+      const snapshot = yield* SynchronizedRef.get(cachedTokens);
+      const cached =
+        resetsInFlight === 0 && snapshot.generation === input.startGeneration
+          ? snapshot.tokens.find((token) => tokenMatches(token, match))
+          : undefined;
       if (cached) {
         yield* Effect.annotateCurrentSpan({
           "relay.token_cache.result": "hit",
         });
         return cached;
       }
-      return yield* SynchronizedRef.modifyEffect(cachedTokens, (tokens) =>
+      const result = yield* SynchronizedRef.modifyEffect(cachedTokens, (state) =>
         Effect.gen(function* () {
+          if (state.generation !== input.startGeneration) {
+            return [Option.none<ManagedRelayAccessTokenCacheEntry>(), state] as const;
+          }
           const lookupMillis = yield* Clock.currentTimeMillis;
-          const activeTokens = tokens.filter(
+          const activeTokens = state.tokens.filter(
             (token) => token.expiresAtMillis > lookupMillis + 5_000,
           );
           const cached = activeTokens.find((token) =>
@@ -810,7 +822,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
             yield* Effect.annotateCurrentSpan({
               "relay.token_cache.result": "hit",
             });
-            return [cached, activeTokens] as const;
+            return [Option.some(cached), { ...state, tokens: activeTokens }] as const;
           }
           yield* Effect.annotateCurrentSpan({
             "relay.token_cache.result": "miss",
@@ -829,13 +841,31 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
           if (options.accessTokenStore) {
             yield* options.accessTokenStore.save(nextTokens);
           }
-          return [next, nextTokens] as const;
+          return [Option.some(next), { ...state, tokens: nextTokens }] as const;
         }),
       ).pipe(Effect.withSpan("clientRuntime.managedRelay.tokenCacheCriticalSection"));
+      if (Option.isSome(result)) {
+        return result.value;
+      }
+      yield* Effect.annotateCurrentSpan({
+        "relay.token_cache.result": "bypass",
+        "relay.token_cache.bypass_reason": "reset_during_obtain",
+      });
+      const response = yield* exchangeAccessToken(input);
+      return {
+        accountId: accountId.value,
+        clientId: options.clientId,
+        relayUrl,
+        thumbprint: input.thumbprint,
+        scopes: input.scopes,
+        accessToken: response.access_token,
+        expiresAtMillis: nowMillis + response.expires_in * 1_000,
+      } satisfies ManagedRelayAccessTokenCacheEntry;
     },
   );
 
   const authorize = Effect.fn("clientRuntime.managedRelay.authorize")(function* (input: {
+    readonly startGeneration: number;
     readonly clerkToken: string;
     readonly scopes: ReadonlyArray<RelayDpopAccessTokenScope>;
     readonly buildTarget: (urlBuilder: RelayUrlBuilder) => DpopProofTarget;
@@ -851,6 +881,7 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
     const thumbprint = yield* signer.thumbprint;
     const token = yield* obtainAccessToken({
       target: relayTarget,
+      startGeneration: input.startGeneration,
       clerkToken: input.clerkToken,
       scopes: input.scopes,
       thumbprint,
@@ -869,15 +900,16 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
   });
 
   const invalidateAccessToken = Effect.fn("clientRuntime.managedRelay.invalidateAccessToken")(
-    function* (accessToken: string) {
-      return yield* SynchronizedRef.modifyEffect(cachedTokens, (tokens) => {
-        const nextTokens = tokens.filter((token) => token.accessToken !== accessToken);
-        if (nextTokens.length === tokens.length) {
-          return Effect.succeed([false, tokens] as const);
+    function* (accessToken: string, startGeneration: number) {
+      return yield* SynchronizedRef.modifyEffect(cachedTokens, (state) => {
+        if (state.generation !== startGeneration) return Effect.succeed([false, state] as const);
+        const nextTokens = state.tokens.filter((token) => token.accessToken !== accessToken);
+        if (nextTokens.length === state.tokens.length) {
+          return Effect.succeed([false, state] as const);
         }
         return (
           options.accessTokenStore ? options.accessTokenStore.save(nextTokens) : Effect.void
-        ).pipe(Effect.as([true, nextTokens] as const));
+        ).pipe(Effect.as([true, { ...state, tokens: nextTokens }] as const));
       });
     },
   );
@@ -893,12 +925,15 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       client: RelayHttpClient,
     ) => Effect.Effect<A, ManagedRelayClientError>,
   ): Effect.Effect<A, ManagedRelayClientError> => {
-    const attempt = (refreshRejectedToken: boolean): Effect.Effect<A, ManagedRelayClientError> =>
-      authorize(input).pipe(
+    const attempt = (
+      startGeneration: number,
+      refreshRejectedToken: boolean,
+    ): Effect.Effect<A, ManagedRelayClientError> =>
+      authorize({ ...input, startGeneration }).pipe(
         Effect.flatMap(({ client, ...authorization }) =>
           request(authorization, client).pipe(
             Effect.catchIf(isRejectedDpopAccessToken, (error) =>
-              invalidateAccessToken(authorization.accessToken).pipe(
+              invalidateAccessToken(authorization.accessToken, startGeneration).pipe(
                 Effect.tap((invalidated) =>
                   Effect.annotateCurrentSpan({
                     "relay.token_cache.invalidated": invalidated,
@@ -913,13 +948,17 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
                       )
                     : Effect.void,
                 ),
-                Effect.andThen(refreshRejectedToken ? attempt(false) : Effect.fail(error)),
+                Effect.andThen(
+                  refreshRejectedToken ? attempt(startGeneration, false) : Effect.fail(error),
+                ),
               ),
             ),
           ),
         ),
       );
-    return attempt(true);
+    return SynchronizedRef.get(cachedTokens).pipe(
+      Effect.flatMap(({ generation }) => attempt(generation, true)),
+    );
   };
 
   const mobileRegistrationRequest = <A>(
@@ -1257,11 +1296,21 @@ export const make = Effect.fn("ManagedRelayClient.make")(function* (
       Effect.withSpan("clientRuntime.managedRelay.registerLiveActivity"),
       withRelayClientTracing,
     ),
-    resetTokenCache: SynchronizedRef.set(cachedTokens, []).pipe(
-      Effect.andThen(options.accessTokenStore ? options.accessTokenStore.clear : Effect.void),
-      Effect.withSpan("clientRuntime.managedRelay.resetTokenCache"),
-      withRelayClientTracing,
-    ),
+    resetTokenCache: Effect.acquireUseRelease(
+      Effect.sync(() => {
+        resetsInFlight += 1;
+      }),
+      () =>
+        SynchronizedRef.updateEffect(cachedTokens, (state) =>
+          (options.accessTokenStore ? options.accessTokenStore.clear : Effect.void).pipe(
+            Effect.as({ generation: state.generation + 1, tokens: [] }),
+          ),
+        ),
+      () =>
+        Effect.sync(() => {
+          resetsInFlight -= 1;
+        }),
+    ).pipe(Effect.withSpan("clientRuntime.managedRelay.resetTokenCache"), withRelayClientTracing),
   });
 });
 

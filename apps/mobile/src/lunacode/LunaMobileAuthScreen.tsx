@@ -283,8 +283,15 @@ function LunaMobileSignedInPanel({ user }: { readonly user: LunaMobileUser }) {
   );
 }
 
-export function LunaMobileAuthScreen() {
+export function LunaMobileAuthScreen(props?: { readonly onClose?: () => void }) {
   const navigation = useNavigation();
+  const handleClose = () => {
+    if (props?.onClose) {
+      props.onClose();
+      return;
+    }
+    navigation.goBack();
+  };
   const state = useLunaMobileAuthState();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -314,10 +321,7 @@ export function LunaMobileAuthScreen() {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <AppBar
-        title={state.isSignedIn ? "LunaCode 账号" : "登录 LunaCode"}
-        onClose={() => navigation.goBack()}
-      />
+      <AppBar title={state.isSignedIn ? "LunaCode 账号" : "登录 LunaCode"} onClose={handleClose} />
       <ScrollView
         nestedScrollEnabled
         alwaysBounceVertical

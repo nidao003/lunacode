@@ -42,6 +42,7 @@ import { SegmentedControl } from "../components/ui/SegmentedControl";
 import { SheetPane } from "../components/ui/SheetPane";
 import { groupedListInsets } from "../components/ui/listMetrics";
 import { PullRequestGlyph } from "../features/pull-requests/pullRequestGlyphs";
+import { m } from "../i18n/messages";
 import { cn } from "../lib/cn";
 import { NativeScrollView } from "../native/NativeScrollViewMarker";
 import { formatEnvironmentQueryError, useEnvironmentQuery } from "../state/query";
@@ -469,7 +470,7 @@ function LunaMobileGitHistorySheetContent(props: GitHistorySheetProps) {
   const isLoadingMore = Boolean(lastExtraResult?.waiting);
   const loadMoreError =
     lastExtraResult && lastExtraResult._tag === "Failure"
-      ? formatEnvironmentQueryError(lastExtraResult.cause)
+      ? formatEnvironmentQueryError(lastExtraResult.cause, m)
       : null;
   const nextCursor = merged.nextCursor;
 

@@ -47,7 +47,8 @@ import { cn } from "~/lib/utils";
 import { useEnvironmentQuery, useEnvironmentQueryRefresh } from "~/state/query";
 import { reviewEnvironment } from "~/state/review";
 import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
-import { formatRelativeTimeLabel, formatShortTimestamp } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { formatShortTimestamp } from "~/timestampFormat";
 
 const HISTORY_PAGE_SIZE = 50;
 
@@ -193,7 +194,7 @@ function CommitRow({
       <div className="flex items-center justify-between gap-2 ps-5 text-3xs text-muted-foreground">
         <span className="min-w-0 truncate">{commit.authorName}</span>
         <span className="shrink-0 tabular-nums">
-          {formatRelativeTimeLabel(commit.committedAt, undefined, messages)}
+          {formatRelativeTimeLabel(commit.committedAt, messages)}
         </span>
       </div>
     </button>

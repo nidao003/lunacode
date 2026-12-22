@@ -110,6 +110,7 @@ vi.mock("../cloud/publicConfig", () => ({
   resolveDefaultLunaAuthUrl: () => null,
   resolveLunaAuthUrl: () => null,
 }));
+vi.mock("../layout/account-presentation", () => ({ openAccount: vi.fn() }));
 vi.mock("./CloudEnvironmentRows", () => ({ CloudEnvironmentRows: () => null }));
 vi.mock("./environmentSections", () => ({
   splitEnvironmentSections: () => ({ connectedCloudEnvironments: [] }),

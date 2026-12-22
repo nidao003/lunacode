@@ -7,6 +7,7 @@ export interface LunaApprovalOption {
   readonly decision: ProviderApprovalDecision;
   readonly label: string | Msg;
   readonly warning?: string | undefined;
+  readonly scope?: "project";
 }
 
 export const APPROVAL_KIND_META = {

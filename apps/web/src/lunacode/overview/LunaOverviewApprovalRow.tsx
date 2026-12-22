@@ -26,7 +26,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { formatRelativeTimeLabel } from "../../timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import {
   APPROVAL_KIND_META,
   DEFAULT_APPROVAL_OPTIONS,
@@ -119,7 +119,7 @@ export function LunaOverviewApprovalRow({ item }: { readonly item: OverviewThrea
             </span>
           </div>
           <p className="text-2xs text-muted-foreground">
-            {item.projectName} · 更新于 {formatRelativeTimeLabel(item.thread.updatedAt)}
+            {item.projectName} · 更新于 {formatRelativeTimeLabel(item.thread.updatedAt, messages)}
           </p>
         </div>
 

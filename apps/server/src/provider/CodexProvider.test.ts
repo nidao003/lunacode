@@ -20,6 +20,7 @@ import {
   codexCustomEndpoint,
   codexPlanLabel,
   codexRoutesSpendNativeQuota,
+  codexSupportedRuntimeModes,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
@@ -387,4 +388,20 @@ it("formats ChatGPT edu tiers and unknown non-empty plan types", () => {
   assert.strictEqual(codexPlanLabel("edu_pro"), "ChatGPT Edu Pro Subscription");
   assert.strictEqual(codexPlanLabel("starter_tier"), "ChatGPT Starter Tier Subscription");
   assert.strictEqual(codexPlanLabel("unknown"), "ChatGPT Subscription");
+});
+
+it("offers only the modes whose sandbox Codex's managed requirements allow", () => {
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({
+      requirements: { allowedSandboxModes: ["read-only", "workspace-write"] },
+    }),
+    ["approval-required", "auto-accept-edits", "auto"],
+  );
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({ requirements: { allowedSandboxModes: ["workspace-write"] } }),
+    ["auto-accept-edits", "auto"],
+  );
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: null }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: {} }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes(undefined), undefined);
 });

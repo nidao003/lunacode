@@ -1,6 +1,7 @@
 import type { OrchestrationV2ProviderFailure, RuntimeMode } from "@t3tools/contracts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -189,7 +190,8 @@ export const makeKimiSessionMonitor = Effect.fn("KimiSessionMonitor.make")(funct
     path.join(sessionsDirectory, workspace, sessionId, "agents", "main", "wire.jsonl");
 
   const findWire = (sessionId: string) =>
-    fileSystem.readDirectory(sessionsDirectory).pipe(
+    fileSystem.readDirectoryEntries(sessionsDirectory).pipe(
+      Effect.map(directoryCandidateNames),
       Effect.flatMap((workspaces) =>
         Effect.findFirst(workspaces, (workspace) =>
           fileSystem.exists(wirePath(workspace, sessionId)),

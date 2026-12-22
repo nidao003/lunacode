@@ -129,7 +129,7 @@ describe("LunaManagedAuthShell", () => {
       <LunaManagedAuthShell>
         <div />
       </LunaManagedAuthShell>,
-      { router: false },
+      { router: false, locale: false },
     );
     expect(screen.container).toBeTruthy();
 
@@ -189,7 +189,7 @@ describe("LunaManagedAuthShell", () => {
       <LunaManagedAuthShell>
         <div />
       </LunaManagedAuthShell>,
-      { router: false },
+      { router: false, locale: false },
     );
     expect(screen.container).toBeTruthy();
 

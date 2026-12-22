@@ -6,13 +6,17 @@ import type {
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { BotIcon, LocateFixedIcon, MessageSquarePlusIcon, PlusIcon } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useProject } from "../state/entities";
-import { LunaDelegationDialog } from "./LunaDelegationDialog";
 import { useLunaDelegationFocusStore } from "./lunaDelegationFocusStore";
+const LazyLunaDelegationDialog = lazy(() =>
+  import("./LunaDelegationDialog").then((m) => ({
+    default: m.LunaDelegationDialog,
+  })),
+);
 import { buildSubagentFollowUpDraft } from "./lunaSubagentFollowUp.logic";
 
 export type SubagentPanelThreadSummary = Pick<
@@ -109,19 +113,23 @@ export function LunaSubagentRowExtraActions(props: {
         />
       ) : null}
       {followUpOpen && props.currentThread ? (
-        <LunaDelegationDialog
-          open={followUpOpen}
-          onOpenChange={setFollowUpOpen}
-          environmentId={props.threadRef.environmentId}
-          parentThreadId={props.threadRef.threadId}
-          projectId={props.currentThread.projectId}
-          canDelegateOnThread
-          offersWorktree={offersWorktree}
-          defaultModelSelection={props.currentThread.modelSelection}
-          initialModelSelection={props.initialModelSelection ?? props.currentThread.modelSelection}
-          initialTitle={followUpDraft.title}
-          initialExtraContext={followUpDraft.extraContext}
-        />
+        <Suspense fallback={null}>
+          <LazyLunaDelegationDialog
+            open={followUpOpen}
+            onOpenChange={setFollowUpOpen}
+            environmentId={props.threadRef.environmentId}
+            parentThreadId={props.threadRef.threadId}
+            projectId={props.currentThread.projectId}
+            canDelegateOnThread
+            offersWorktree={offersWorktree}
+            defaultModelSelection={props.currentThread.modelSelection}
+            initialModelSelection={
+              props.initialModelSelection ?? props.currentThread.modelSelection
+            }
+            initialTitle={followUpDraft.title}
+            initialExtraContext={followUpDraft.extraContext}
+          />
+        </Suspense>
       ) : null}
     </>
   );
@@ -175,16 +183,18 @@ export function LunaSubagentDelegateButton(props: {
         </Button>
       )}
       {open ? (
-        <LunaDelegationDialog
-          open={open}
-          onOpenChange={setOpen}
-          environmentId={props.threadRef.environmentId}
-          parentThreadId={props.threadRef.threadId}
-          projectId={props.currentThread.projectId}
-          canDelegateOnThread
-          offersWorktree={offersWorktree}
-          defaultModelSelection={props.currentThread.modelSelection}
-        />
+        <Suspense fallback={null}>
+          <LazyLunaDelegationDialog
+            open={open}
+            onOpenChange={setOpen}
+            environmentId={props.threadRef.environmentId}
+            parentThreadId={props.threadRef.threadId}
+            projectId={props.currentThread.projectId}
+            canDelegateOnThread
+            offersWorktree={offersWorktree}
+            defaultModelSelection={props.currentThread.modelSelection}
+          />
+        </Suspense>
       ) : null}
     </>
   );
