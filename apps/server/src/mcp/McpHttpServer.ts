@@ -340,7 +340,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   );
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
-      agentFeedback: settings.agentFeedback.mode,
+      // LunaCode hides upstream T3 team feedback MCP tool (LUNA-012).
+      agentFeedback: "off" as const,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
     })),

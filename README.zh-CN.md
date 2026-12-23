@@ -16,7 +16,8 @@
   <a href="#客户端配置与切换后台地址">客户端接入</a> ·
   <a href="#源码构建与运行">源码构建</a> ·
   <a href="./docs/lunacode.zh-CN.md">LunaCode 完整指南</a> ·
-  <a href="./services/lunacode-connect/README.zh-CN.md">Connect 后端文档</a>
+  <a href="./services/lunacode-connect/README.zh-CN.md">Connect 后端文档</a> ·
+  <a href="#问题反馈与交流渠道">问题反馈</a>
 </p>
 
 > **Fork 声明：** **LunaCode**（[`nidao003/lunacode`](https://github.com/nidao003/lunacode)）是基于 T3 Tools Inc. 开源项目 [**T3 Code**](https://github.com/pingdotgg/t3code)（MIT 协议）的独立分支。`main` 分支仅作为上游 `upstream/main` 的只读镜像；所有二开定制均位于 [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) 分支，并与官方 `~/.t3/userdata` 保持双向兼容。
@@ -34,7 +35,7 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 | 维度                     | 上游 T3 Code（`pingdotgg/t3code`）                  | LunaCode（`nidao003/lunacode`）                                                                                                                                                                                                                                             |
 | ------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **应用身份与共存隔离**   | 使用官方 `T3 Code` 包名与单实例锁                   | 独立 `LunaCode` 品牌与嫦娥主题全端图标（`com.nidao003.lunacode` / `com.nidao003.lunacode.mobile`）、独立 Electron `lunacode-v2` 状态目录、启动双开检测并引导平滑退出官方 `T3 Code (Beta).app`，安全共用 `~/.t3/userdata`                                                    |
-| **隐私与遥测默认策略**   | 默认开启 PostHog、Observe 与 Axiom 上报             | **全量默认关闭外发遥测**（`T3CODE_TELEMETRY_ENABLED=false`，永久关闭移动端 Observe 崩溃上报，无显式 token 时禁用 Axiom OTLP tracing）                                                                                                                                       |
+| **隐私与遥测默认策略**   | 默认开启 PostHog、Observe 与 Axiom 上报             | **全量默认关闭外发遥测**（`T3CODE_TELEMETRY_ENABLED=false`，永久关闭移动端 Observe 崩溃上报，无显式 token 时禁用 Axiom OTLP tracing，并默认关闭及隐藏上游 `agentFeedback` / `t3_feedback` 智能体反馈）                                                                      |
 | **账号与公网中继后端**   | 依赖 Clerk 商业云 + Cloudflare Workers / Zero Trust | **零依赖全自建一体化 Docker 后端**（`nidao008/lunacode-connect`，基于 Node 22 + `node:sqlite`）：邮箱账号 + OAuth2 PKCE/Device + Relay v1 + 内置二进制 WS 多路复用 `"t3_relay"` 隧道 + `/admin` 管理后台 + Webhook 离线队列 + APNs/FCM/Expo 推送                            |
 | **客户端后台地址配置**   | 构建期写死中继域名                                  | **公开版本零硬编码私人域名**：在 Desktop / Web / Mobile 界面内置运行时后台地址切换卡片，用户输入自己的 HTTPS 服务地址即可使用                                                                                                                                               |
 | **公网访问与局域网回切** | Relay 或手动配置                                    | 公网走 `t3_relay` 隧道，回到同一局域网自动通过 `ROUTE_KIND_RANK` 切回直连；支持 macOS `.local` mDNS 自动广播与自定义局域网域名切换                                                                                                                                          |
@@ -54,7 +55,7 @@ LunaCode 统一调度本机已安装的 Coding Agent，提供 **Desktop（桌面
 1. **全端独立身份、嫦娥主题图标与官方版安全共存（`LUNA-001`, `LUNA-002`）**
    - 桌面端与移动端使用独立 Bundle ID，隔离 `userData`（`lunacode-v2`），并保留 `~/.t3/userdata` 双向兼容；若官方版已占用锁文件，支持一键引导退出官方版后继续启动。
 2. **默认零遥测与零隐私外发（`LUNA-012`）**
-   - 默认关闭服务端 PostHog、移动端 Observe 崩溃上报及 Axiom Tracing。
+   - 默认关闭服务端 PostHog、移动端 Observe 崩溃上报及 Axiom Tracing，并默认关闭及隐藏上游「智能体反馈」（`agentFeedback` / `t3_feedback`）。
 3. **一体化 Docker 自建后端（`lunacode-connect`）与全端后台地址切换（`LUNA-017`）**
    - 无需 Cloudflare、无需 PostgreSQL、无需 Redis，单容器 Node 22 + SQLite 搞定账号认证、OAuth2、Relay 控制面、`"t3_relay"` 二进制 WS 隧道、Webhook 离线暂存重放、APNs/FCM/Expo 推送、WebSPA 托管和 `/admin` 超级管理后台。
    - 同时支持**单域名路径模式**（`https://你的域名:端口/t/<slug>/`，仅需单个证书）与**通配符泛域名模式**（`https://env-<16hex>.你的域名:端口/`，完整解锁访客链接、MCP OAuth 与跨网关联环境 PeerLinks）。
@@ -234,6 +235,25 @@ bash .claude/skills/lunacode-mac-dmg/scripts/build-signed-dmg.sh
 - [lunacode-connect 架构与协议设计](./docs/lunacode-connect-plan.md)
 - [二开流程规范与定制台账（`AGENTS.fork.md`）](./AGENTS.fork.md)
 - [文档总索引](./docs/README.md)
+
+---
+
+## 问题反馈与交流渠道
+
+- **GitHub Issues：** [`nidao003/lunacode/issues`](https://github.com/nidao003/lunacode/issues)
+- **Telegram：** [`@NIDAO003`](https://t.me/NIDAO003)
+- **微信：** 扫描下方二维码添加好友（夭夭）
+
+<table>
+  <tr>
+    <th align="center">微信（夭夭）</th>
+    <th align="center">Telegram（@NIDAO003）</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/assets/feedback-wechat-qr.png" width="220" alt="微信二维码（夭夭）" /></td>
+    <td align="center"><img src="./docs/assets/feedback-telegram-qr.jpg" width="220" alt="Telegram 二维码（@NIDAO003）" /></td>
+  </tr>
+</table>
 
 ---
 

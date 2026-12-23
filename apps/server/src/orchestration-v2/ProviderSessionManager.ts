@@ -594,13 +594,8 @@ export const layerWithOptions = (
             );
       // LunaCode exposes only its threshold-based official /compact policy.
       const backgroundCompactionEnabled = Effect.succeed(false);
-      // Read per turn, so the feedback instruction follows the setting without a restart.
-      const agentFeedbackMode = Option.isNone(serverSettings)
-        ? Effect.succeed("off" as const)
-        : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.agentFeedback.mode),
-            Effect.orElseSucceed(() => "off" as const),
-          );
+      // LunaCode disables upstream T3 team agent feedback instructions (LUNA-012).
+      const agentFeedbackMode = Effect.succeed("off" as const);
       const mcpProjectFor = (settings: ServerSettingsValue, thread: OrchestrationV2AppThread) => ({
         id: thread.projectId,
         servers: new Set(

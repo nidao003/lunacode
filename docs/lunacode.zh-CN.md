@@ -29,6 +29,7 @@ LunaCode 完整保留了上游 T3 Code 的多模型 Orchestrator 调度核心、
 - **服务端产品分析默认关闭：** [`AnalyticsService.ts`](../apps/server/src/telemetry/AnalyticsService.ts) 默认 `T3CODE_TELEMETRY_ENABLED=false`，仅在显式设置为 `true` 时启用。
 - **移动端崩溃上报永久禁用：** [`observe.ts`](../apps/mobile/src/features/observability/observe.ts) 中禁用 `expo-observe`。
 - **移动端 OTLP 链路追踪按需开启：** [`tracing.ts`](../apps/mobile/src/features/observability/tracing.ts) 禁用上游默认 Axiom 凭证，仅当配置自有 `EXPO_PUBLIC_OTLP_TRACES_TOKEN` 时生效。
+- **上游智能体反馈默认关闭并隐藏：** [`settings.ts`](../packages/contracts/src/settings.ts) 将 `agentFeedback.mode` 默认设为 `"off"`，[`ServerEnvironment.ts`](../apps/server/src/environment/ServerEnvironment.ts) 声明 `capabilities.agentFeedback = false` 以在 Desktop / Web / Mobile 隐藏该设置项，并在 [`ProviderSessionManager.ts`](../apps/server/src/orchestration-v2/ProviderSessionManager.ts) 与 [`McpHttpServer.ts`](../apps/server/src/mcp/McpHttpServer.ts) 中分别屏蔽运行时指令注入和 `t3_feedback` MCP 工具。
 
 ---
 
@@ -114,3 +115,22 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 ```
 
 移动端（iOS / Android）原生构建说明参见 [`apps/mobile/README.md`](../apps/mobile/README.md) 与 [`docs/operations/00_development.md`](./operations/00_development.md)。
+
+---
+
+## 7. 问题反馈与交流渠道
+
+- **GitHub Issues：** [`nidao003/lunacode/issues`](https://github.com/nidao003/lunacode/issues)
+- **Telegram：** [`@NIDAO003`](https://t.me/NIDAO003)
+- **微信：** 扫描下方二维码添加好友（夭夭）
+
+<table>
+  <tr>
+    <th align="center">微信（夭夭）</th>
+    <th align="center">Telegram（@NIDAO003）</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./assets/feedback-wechat-qr.png" width="220" alt="微信二维码（夭夭）" /></td>
+    <td align="center"><img src="./assets/feedback-telegram-qr.jpg" width="220" alt="Telegram 二维码（@NIDAO003）" /></td>
+  </tr>
+</table>

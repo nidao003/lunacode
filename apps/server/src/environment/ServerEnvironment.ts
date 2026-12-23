@@ -331,7 +331,8 @@ export const make = Effect.gen(function* () {
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
-      agentFeedback: true,
+      // LunaCode hides upstream T3 team agent feedback reporting (LUNA-012).
+      agentFeedback: false,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };

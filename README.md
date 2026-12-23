@@ -16,7 +16,8 @@
   <a href="#connecting-clients-to-your-backend">Client Setup</a> ·
   <a href="#build--install-from-source">Build from Source</a> ·
   <a href="./docs/lunacode.md">LunaCode Guide</a> ·
-  <a href="./services/lunacode-connect/README.md">Connect Backend Docs</a>
+  <a href="./services/lunacode-connect/README.md">Connect Backend Docs</a> ·
+  <a href="#feedback--community">Feedback & Community</a>
 </p>
 
 > **Fork Notice:** **LunaCode** ([`nidao003/lunacode`](https://github.com/nidao003/lunacode)) is an independent open-source fork of [**T3 Code**](https://github.com/pingdotgg/t3code) by T3 Tools Inc. (MIT License). `main` is a read-only mirror of `upstream/main`; all LunaCode enhancements live on the [`lunacode`](https://github.com/nidao003/lunacode/tree/lunacode) branch and maintain full database compatibility with `~/.t3/userdata`.
@@ -34,7 +35,7 @@ LunaCode runs the coding agents already installed on your machine and unifies th
 | Area                                   | Upstream T3 Code (`pingdotgg/t3code`)                           | LunaCode (`nidao003/lunacode`)                                                                                                                                                                                                                                                                                       |
 | -------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **App Identity & Data Coexistence**    | `T3 Code` bundle ID, `userData`, and single-instance lock       | Independent `LunaCode` branding & Chang'e artwork (`com.nidao003.lunacode` / `com.nidao003.lunacode.mobile`), isolated `lunacode-v2` userData, dual-launch guard alongside official `T3 Code (Beta).app`, shared `~/.t3/userdata`                                                                                    |
-| **Telemetry & Crash Reporting**        | PostHog analytics, mobile Observe & Axiom OTLP enabled          | **Disabled by default** (`T3CODE_TELEMETRY_ENABLED=false`, Observe disabled, Axiom requires explicit opt-in token)                                                                                                                                                                                                   |
+| **Telemetry & Crash Reporting**        | PostHog analytics, mobile Observe & Axiom OTLP enabled          | **Disabled by default** (`T3CODE_TELEMETRY_ENABLED=false`, Observe disabled, Axiom requires explicit opt-in token, upstream `agentFeedback` / `t3_feedback` disabled & hidden)                                                                                                                                       |
 | **Cloud Auth & Remote Tunnel Backend** | Clerk (`clerk.t3.codes`) + Cloudflare Workers/Zero Trust        | **Self-hosted all-in-one Docker backend** (`nidao008/lunacode-connect`) using Node 22 + `node:sqlite`, OAuth2 PKCE/Device Code, Relay v1, built-in binary WS `"t3_relay"` tunnel, `/admin` console, webhook queue & push dispatcher                                                                                  |
 | **Client Backend Configuration**       | Build-time hosted URL                                           | **Zero hardcoded private domains** in public builds; runtime server URL switcher UI across Desktop, Web, and Mobile                                                                                                                                                                                                  |
 | **Remote + LAN Routing**               | Relay or manual setup                                           | Public access via `t3_relay` HTTPS/WSS + automatic LAN return (`ROUTE_KIND_RANK.lan = 1`), `.local` mDNS discovery (`scutil --get LocalHostName`), custom LAN domain pairing UI                                                                                                                                      |
@@ -55,7 +56,7 @@ All customizations are indexed in [`AGENTS.fork.md`](./AGENTS.fork.md#5-二开�
    - Ships with independent macOS/Windows/Linux bundle ID (`com.nidao003.lunacode`) and mobile bundle ID (`com.nidao003.lunacode.mobile`), moon-themed icons (`assets/lunacode/`), and isolated `lunacode-v2` Electron state.
    - Shares `~/.t3/userdata` safely with official `T3 Code (Beta).app` and offers a one-click guided handoff if the official app already holds the directory lock.
 2. **Privacy by Default (`LUNA-012`)**
-   - PostHog product telemetry defaults to off (`T3CODE_TELEMETRY_ENABLED=false`), mobile Observe crash reporting is disabled, and OTLP tracing stays off unless explicitly configured.
+   - PostHog product telemetry defaults to off (`T3CODE_TELEMETRY_ENABLED=false`), mobile Observe crash reporting is disabled, OTLP tracing stays off unless explicitly configured, and upstream `agentFeedback` (`t3_feedback` reporting to the T3 team) is disabled and hidden across all clients.
 3. **Self-Hosted Backend (`lunacode-connect`), `"t3_relay"` Tunnel & Runtime Server Switcher (`LUNA-017`)**
    - Replaces Cloudflare Workers + Clerk with a zero-dependency Node 22 + `node:sqlite` container ([`services/lunacode-connect/`](./services/lunacode-connect/)) published to Docker Hub (`nidao008/lunacode-connect`).
    - Built-in binary multiplexed WebSocket `"t3_relay"` tunnel supports both **single-domain path prefix** (`https://your-host:port/t/<slug>/`, needing only one TLS cert) and **wildcard subdomain** (`https://env-<16hex>.example.com:port/`, unlocking Guest Links, MCP OAuth, and PeerLinks).
@@ -243,6 +244,25 @@ See [`apps/mobile/README.md`](./apps/mobile/README.md) and [`docs/operations/00_
 - [lunacode-connect Architecture Plan](./docs/lunacode-connect-plan.md)
 - [Fork Workflow & Customizations Ledger (`AGENTS.fork.md`)](./AGENTS.fork.md)
 - [All Docs Index](./docs/README.md)
+
+---
+
+## Feedback & Community
+
+- **GitHub Issues:** [`nidao003/lunacode/issues`](https://github.com/nidao003/lunacode/issues)
+- **Telegram:** [`@NIDAO003`](https://t.me/NIDAO003)
+- **WeChat:** Scan the QR code below to add friend (`夭夭`)
+
+<table>
+  <tr>
+    <th align="center">WeChat (夭夭)</th>
+    <th align="center">Telegram (@NIDAO003)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./docs/assets/feedback-wechat-qr.png" width="220" alt="WeChat QR code for 夭夭" /></td>
+    <td align="center"><img src="./docs/assets/feedback-telegram-qr.jpg" width="220" alt="Telegram QR code for @NIDAO003" /></td>
+  </tr>
+</table>
 
 ---
 

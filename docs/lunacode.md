@@ -31,6 +31,7 @@ Unlike upstream T3 Code, LunaCode ships with external telemetry and crash report
 - **Server product analytics:** Disabled by default in [`AnalyticsService.ts`](../apps/server/src/telemetry/AnalyticsService.ts) (`T3CODE_TELEMETRY_ENABLED=false`). Set `T3CODE_TELEMETRY_ENABLED=true` explicitly to opt back in.
 - **Mobile crash reporting:** `expo-observe` relay crash reporting is disabled in [`observe.ts`](../apps/mobile/src/features/observability/observe.ts).
 - **Mobile OTLP tracing:** Default upstream Axiom tracing is disabled in [`tracing.ts`](../apps/mobile/src/features/observability/tracing.ts) unless you explicitly configure `EXPO_PUBLIC_OTLP_TRACES_TOKEN`.
+- **Upstream agent feedback disabled & hidden:** Upstream `agentFeedback` defaults to `"off"` in [`settings.ts`](../packages/contracts/src/settings.ts), advertises `capabilities.agentFeedback = false` in [`ServerEnvironment.ts`](../apps/server/src/environment/ServerEnvironment.ts) so the setting is hidden across Desktop, Web, and Mobile, and suppresses both runtime prompt injection ([`ProviderSessionManager.ts`](../apps/server/src/orchestration-v2/ProviderSessionManager.ts)) and the `t3_feedback` MCP tool ([`McpHttpServer.ts`](../apps/server/src/mcp/McpHttpServer.ts)).
 
 ---
 
@@ -139,3 +140,22 @@ bash services/lunacode-connect/scripts/build-image.sh --load
 ```
 
 For mobile builds (iOS & Android), see [`apps/mobile/README.md`](../apps/mobile/README.md) and [`docs/operations/00_development.md`](./operations/00_development.md).
+
+---
+
+## 7. Feedback & Community
+
+- **GitHub Issues:** [`nidao003/lunacode/issues`](https://github.com/nidao003/lunacode/issues)
+- **Telegram:** [`@NIDAO003`](https://t.me/NIDAO003)
+- **WeChat:** Scan the QR code below to add friend (`夭夭`)
+
+<table>
+  <tr>
+    <th align="center">WeChat (夭夭)</th>
+    <th align="center">Telegram (@NIDAO003)</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="./assets/feedback-wechat-qr.png" width="220" alt="WeChat QR code for 夭夭" /></td>
+    <td align="center"><img src="./assets/feedback-telegram-qr.jpg" width="220" alt="Telegram QR code for @NIDAO003" /></td>
+  </tr>
+</table>

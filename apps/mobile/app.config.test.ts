@@ -53,3 +53,13 @@ it("aligns default mobile version and derived iOS/Android build numbers with Lun
   expect(overriddenConfig.ios?.buildNumber).toBe("205");
   expect(overriddenConfig.android?.versionCode).toBe(205);
 });
+
+it("wires the LunaCode LUNA wordmark splash images for iOS light and dark appearances", async () => {
+  const config = await loadConfig("production");
+  const splashEntry = config.plugins?.find(
+    (plugin): plugin is [string, { ios?: { image?: string; dark?: { image?: string } } }] =>
+      Array.isArray(plugin) && plugin[0] === "expo-splash-screen",
+  );
+  expect(splashEntry?.[1].ios?.image).toBe("./assets/lunacode-welcome/welcome-light.png");
+  expect(splashEntry?.[1].ios?.dark?.image).toBe("./assets/lunacode-welcome/welcome-dark.png");
+});
