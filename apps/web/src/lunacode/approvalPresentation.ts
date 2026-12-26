@@ -1,4 +1,7 @@
-import { type ProviderApprovalDecision, type ProviderRequestKind } from "@t3tools/contracts";
+import type {
+  ProviderApprovalDecision,
+  ProviderRequestKind,
+} from "@t3tools/contracts/providerPolicy";
 import { msg, type Msg, type useMessages } from "gt-react";
 
 type MessageResolver = ReturnType<typeof useMessages>;

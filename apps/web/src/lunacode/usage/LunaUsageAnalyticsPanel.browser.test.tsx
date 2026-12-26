@@ -3,17 +3,17 @@ import "~/index.css";
 import {
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
   TrimmedNonEmptyString,
-  type UsageProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const testState = vi.hoisted(() => ({

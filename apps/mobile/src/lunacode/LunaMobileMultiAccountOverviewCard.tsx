@@ -5,7 +5,8 @@ import {
 } from "@t3tools/client-runtime/lunacode/multi-account";
 import { formatSubscriptionTierBadge } from "@t3tools/client-runtime/lunacode/subscription-tier";
 import { formatCheckedAtAgo } from "@t3tools/client-runtime/lunacode/usage-limits-view";
-import type { ProviderInstanceConfig, ServerProvider } from "@t3tools/contracts";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 

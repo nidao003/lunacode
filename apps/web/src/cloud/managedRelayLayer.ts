@@ -1,7 +1,7 @@
 import { DpopProof, ManagedRelay } from "@t3tools/client-runtime/relay";
 import { RelayWebClientId } from "@t3tools/contracts/relay";
 import * as Effect from "effect/Effect";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 
 import { loadOrCreateProofKey } from "./dpop";

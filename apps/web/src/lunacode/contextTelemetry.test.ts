@@ -1,11 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProviderInstanceId,
-  ProviderTurnId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProviderTurnId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 import {
   deriveLunaContextTelemetry,

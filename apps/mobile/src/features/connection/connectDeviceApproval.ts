@@ -1,4 +1,4 @@
-import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts";
+import type { AuthClientMetadata, AuthPairingLink } from "@t3tools/contracts/auth";
 import { LUNACODE_CONNECT_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 import { type M, mSource, msg } from "gt-react-native";
 
@@ -84,6 +84,15 @@ export function createApprovalPromptQueue<P extends { readonly pairingLinkId: st
         waiting.splice(index, 1);
         known.delete(prompt.pairingLinkId);
       }
+    },
+    /** Shows a prompt the user asked for: now, or right after the one on screen. */
+    open(prompt: P) {
+      if (showing?.prompt.pairingLinkId === prompt.pairingLinkId) return;
+      const index = waiting.findIndex((entry) => entry.pairingLinkId === prompt.pairingLinkId);
+      if (index >= 0) waiting.splice(index, 1);
+      known.add(prompt.pairingLinkId);
+      waiting.unshift(prompt);
+      next();
     },
     offer(prompts: ReadonlyArray<P>) {
       // Also re-shows a prompt deferred because another dialog took the screen.

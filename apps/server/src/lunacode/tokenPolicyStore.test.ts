@@ -1,9 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
-  ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_LUNA_TOKEN_POLICY_SETTINGS } from "@t3tools/contracts/lunaTokenPolicy";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

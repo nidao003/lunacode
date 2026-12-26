@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
-  type EnvironmentId,
   type LunaTokenPolicyUpdateInput,
   type LunaTokenPreset,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaTokenPolicy";
 import { useState } from "react";
 import { Pressable, View } from "react-native";
 

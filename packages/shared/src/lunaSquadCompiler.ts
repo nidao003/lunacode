@@ -1,15 +1,17 @@
 import type {
+  LunaAgentPreset,
+  LunaSquad,
+  LunaSquadMember,
+  LunaSquadUpsertInput,
+} from "@t3tools/contracts/lunaAgents";
+import type {
   FlowAgentNode,
   FlowBotRole,
   FlowEdge,
   FlowNode,
   FlowNodeLayout,
   FlowSpec,
-  LunaAgentPreset,
-  LunaSquad,
-  LunaSquadMember,
-  LunaSquadUpsertInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflowFlow";
 
 export interface SquadTopologySummary {
   readonly totalMembers: number;

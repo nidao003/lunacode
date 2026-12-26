@@ -6,17 +6,19 @@ import {
 import {
   CommandId,
   type EnvironmentId,
+  type ProjectId,
+  type ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type LunaAgentAccessMode,
   type LunaAgentPreset,
   LunaAgentPresetId,
   type LunaSquad,
-  type ModelSelection,
-  type OrchestrationV2DelegationRole,
-  type ProjectId,
-  ProviderInstanceId,
-  type ThreadId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAgents";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2DelegationRole } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { LUNA_AGENT_TEMPLATES } from "@t3tools/shared/lunaAgentTemplates";
 import { summarizeSquadTopology } from "@t3tools/shared/lunaSquadCompiler";
 import { Link, useNavigate } from "@tanstack/react-router";

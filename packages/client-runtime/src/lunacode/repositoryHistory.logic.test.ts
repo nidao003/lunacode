@@ -2,7 +2,7 @@ import type {
   ReviewCommitSha,
   ReviewRepositoryHistoryCommit,
   ReviewRepositoryHistoryResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

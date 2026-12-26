@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { AdvertisedEndpoint } from "@t3tools/contracts";
+import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 
-import { endpointDefaultPreferenceKey } from "../components/settings/ConnectionsSettings.logic";
+import { endpointDefaultPreferenceKey } from "@t3tools/client-runtime/environment-access";
 import { SettingsRow } from "../components/settings/settingsLayout";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";

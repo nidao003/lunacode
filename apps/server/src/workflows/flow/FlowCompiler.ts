@@ -1,16 +1,16 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Runs bounded subprocesses for declarative precheck and script nodes via child_process.execFile (no shell interpolation).
 import * as NodeChildProcess from "node:child_process";
 
-import {
-  type FlowAgentNode,
-  type FlowEdge,
-  type FlowEndNode,
-  type FlowGateNode,
-  type FlowOutputField,
-  type FlowScriptNode,
-  type FlowSpec,
-  GitRefName,
-} from "@t3tools/contracts";
+import { GitRefName } from "@t3tools/contracts/baseSchemas";
+import type {
+  FlowAgentNode,
+  FlowEdge,
+  FlowEndNode,
+  FlowGateNode,
+  FlowOutputField,
+  FlowScriptNode,
+  FlowSpec,
+} from "@t3tools/contracts/workflowFlow";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

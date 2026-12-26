@@ -1,12 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  FlowBotRole,
-  FlowSpec,
-  LunaAgentPreset,
-  ProviderInteractionMode,
-  RuntimeMode,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { LunaAgentPreset } from "@t3tools/contracts/lunaAgents";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { FlowBotRole, FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { slugifyAgentId } from "@t3tools/shared/lunaAgentMarkdown";
 import { BotIcon, PlusIcon, Trash2Icon } from "lucide-react";
 

@@ -1,4 +1,4 @@
-import { NodeId, PlanId, ProviderTurnId, RunId, ThreadId } from "@t3tools/contracts";
+import { NodeId, PlanId, ProviderTurnId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert, describe, it } from "@effect/vitest";
 import { buildDeterministicHandoff } from "./handoffBuilder";
 

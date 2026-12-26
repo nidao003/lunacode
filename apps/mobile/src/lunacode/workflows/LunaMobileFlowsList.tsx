@@ -11,7 +11,7 @@ import {
   pickRecommendedCrossProviderPair,
   validateFlowClient,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 

@@ -1,13 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  PROVIDER_DISPLAY_NAMES,
-  ProviderDriverKind,
   USAGE_UNATTRIBUTED_PROJECT,
-  type EnvironmentId,
-  type ProviderInstanceId,
   type UsageProviderKind,
   type UsageSummary,
   type UsageTokenTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import type { ProjectTotals } from "@t3tools/shared/usageMerge";
 
 import { maskAccountEmail, type LunaAccountInstanceSummary } from "./multiAccount.logic.ts";
@@ -70,6 +69,8 @@ function providerTitle(provider: UsageProviderKind): string {
       return PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("grok")] ?? "Grok";
     case "cursor":
       return PROVIDER_DISPLAY_NAMES[ProviderDriverKind.make("cursor")] ?? "Grok Build";
+    case "githubCopilot":
+      return "GitHub Copilot";
   }
 }
 

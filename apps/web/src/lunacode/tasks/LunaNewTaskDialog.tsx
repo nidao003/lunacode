@@ -1,12 +1,11 @@
-import {
-  type LunaAgentPreset,
-  type LunaSquad,
-  type LunaTask,
-  type LunaTaskExecutor,
-  type LunaTaskLaunchMode,
-  type LunaTaskWorkspaceMode,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts/lunaAgents";
+import type {
+  LunaTask,
+  LunaTaskExecutor,
+  LunaTaskLaunchMode,
+  LunaTaskWorkspaceMode,
+} from "@t3tools/contracts/lunaTasks";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { checkTaskDependencies } from "@t3tools/shared/lunaTasks";
 import { useState } from "react";
 

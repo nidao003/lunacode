@@ -1,5 +1,5 @@
-import type { LunaDiscussion, LunaDiscussionMember } from "@t3tools/contracts";
-import { ThreadId } from "@t3tools/contracts";
+import type { LunaDiscussion, LunaDiscussionMember } from "@t3tools/contracts/lunaDiscussions";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

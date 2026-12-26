@@ -25,14 +25,14 @@ import {
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
 import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import {
-  AuthOrchestrationOperateScope,
-  type OrchestrationV2Subagent,
-  type OrchestrationV2ThreadShell,
-  type ScopedThreadRef,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { LegendList } from "@legendapp/list/react";
 import { useNavigate } from "@tanstack/react-router";
@@ -204,6 +204,7 @@ function RowActionButton(props: {
 }
 
 function SubagentRowTrailing(props: {
+  readonly environmentId: EnvironmentId;
   readonly status: ThreadSubagentOverviewRow["status"];
   readonly active: boolean;
   readonly attention?: string | null;
@@ -234,7 +235,7 @@ function SubagentRowTrailing(props: {
         <>
           {props.active || failed || props.attention ? <span aria-hidden>·</span> : null}
           <span className="text-muted-foreground">
-            <AgentElapsed agent={props.timing} compact />
+            <AgentElapsed environmentId={props.environmentId} agent={props.timing} compact />
           </span>
         </>
       ) : null}
@@ -420,6 +421,7 @@ function RemoteSubagentRow(props: {
         }
         trailing={
           <SubagentRowTrailing
+            environmentId={ctx.threadRef.environmentId}
             status={row.status}
             active={row.active}
             timing={toSubagentElapsedInput(row)}
@@ -428,6 +430,7 @@ function RemoteSubagentRow(props: {
         meta={
           preview ? (
             <span
+              dir="auto"
               className={cn(
                 "min-w-0 flex-1 truncate",
                 row.status === "failed" ? "text-destructive/90" : "text-muted-foreground/85",
@@ -495,10 +498,10 @@ function SubagentRowItem(props: {
       (subagent && subagent.prompt.trim().length > 0 ? promptTitle(subagent.prompt) : null) ??
       gt`Subagent`,
   );
-  const childSelection =
-    subagent?.origin === "app_owned" ? childShell?.modelSelection : subagent?.modelSelection;
+  const metadataSelection =
+    subagent?.modelSelection ?? (subagent?.model?.trim() ? undefined : childShell?.modelSelection);
   const providerInstanceId =
-    childSelection?.instanceId ?? subagent?.providerInstanceId ?? childShell?.providerInstanceId;
+    metadataSelection?.instanceId ?? subagent?.providerInstanceId ?? childShell?.providerInstanceId;
   const provider =
     providerInstanceId !== undefined
       ? ctx.providersByInstanceId.get(providerInstanceId)
@@ -509,7 +512,7 @@ function SubagentRowItem(props: {
   const metadata = resolveSubagentMetadata(
     {
       model: subagent?.model ?? null,
-      modelSelection: childSelection ?? (subagent?.model ? undefined : childShell?.modelSelection),
+      modelSelection: metadataSelection,
       provider,
       parentThread: ctx.currentThread,
       childThread: childShell,
@@ -598,7 +601,11 @@ function SubagentRowItem(props: {
                       </span>
                     ) : null}
                     {member.cached || member.startedAt ? (
-                      <WorkflowMemberElapsed member={member} compact />
+                      <WorkflowMemberElapsed
+                        environmentId={ctx.threadRef.environmentId}
+                        member={member}
+                        compact
+                      />
                     ) : (
                       threadRelationshipStatusLabel(member.status, m)
                     )}
@@ -607,6 +614,7 @@ function SubagentRowItem(props: {
                 meta={
                   detail ? (
                     <span
+                      dir="auto"
                       className={cn(
                         "min-w-0 flex-1 truncate",
                         memberFailed ? "text-destructive/90" : "text-muted-foreground/85",
@@ -629,7 +637,12 @@ function SubagentRowItem(props: {
                         provider={provider}
                         providers={ctx.providers}
                         driver={driver}
-                        elapsed={<WorkflowMemberElapsed member={member} />}
+                        elapsed={
+                          <WorkflowMemberElapsed
+                            environmentId={ctx.threadRef.environmentId}
+                            member={member}
+                          />
+                        }
                         status={member.status}
                         result={member.result ?? member.error}
                         progress={member.progress}
@@ -693,6 +706,7 @@ function SubagentRowItem(props: {
         }
         trailing={
           <SubagentRowTrailing
+            environmentId={ctx.threadRef.environmentId}
             status={shownStatus}
             active={active}
             attention={attention}
@@ -732,11 +746,15 @@ function SubagentRowItem(props: {
                 model={subagent.model ?? null}
                 providerInstanceId={providerInstanceId}
                 origin={subagent.origin}
-                modelSelection={childSelection}
+                modelSelection={metadataSelection}
                 provider={provider}
                 providers={ctx.providers}
                 driver={driver}
-                elapsed={hasElapsed ? <AgentElapsed agent={timing} /> : null}
+                elapsed={
+                  hasElapsed ? (
+                    <AgentElapsed environmentId={ctx.threadRef.environmentId} agent={timing} />
+                  ) : null
+                }
                 status={shownStatus}
                 result={subagent.result}
                 progress={subagent.progress}
@@ -784,7 +802,7 @@ function SubagentRowItem(props: {
                 currentThread={ctx.currentThread}
                 subagent={subagent}
                 title={title}
-                initialModelSelection={childSelection ?? childShell?.modelSelection ?? null}
+                initialModelSelection={childShell?.modelSelection ?? null}
                 canOperate={ctx.canOperate}
                 isFocused={subagent !== null && focusedSubagentId === subagent.id}
                 onToggleFocus={toggleFocus}
@@ -844,12 +862,18 @@ function SubagentRowItem(props: {
                     aria-hidden
                     className={cn("size-3 shrink-0 transition-transform", !isOpen && "-rotate-90")}
                   />
-                  <span className="min-w-0 flex-1 truncate">{phase.title}</span>
+                  <span dir="auto" className="min-w-0 flex-1 truncate">
+                    {phase.title}
+                  </span>
                   <span className="shrink-0 tabular-nums">
                     {phase.settledCount}/{phase.members.length}
                   </span>
                   <span className="shrink-0 tabular-nums empty:hidden">
-                    <AgentElapsed agent={phaseElapsed(phase)} compact />
+                    <AgentElapsed
+                      environmentId={ctx.threadRef.environmentId}
+                      agent={phaseElapsed(phase)}
+                      compact
+                    />
                   </span>
                 </button>
                 {isOpen ? renderWorkflowMembers(phase.members) : null}

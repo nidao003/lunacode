@@ -1,4 +1,4 @@
-import type { FlowDryRunReport, FlowSpec } from "@t3tools/contracts";
+import type { FlowDryRunReport, FlowSpec } from "@t3tools/contracts/workflowFlow";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";

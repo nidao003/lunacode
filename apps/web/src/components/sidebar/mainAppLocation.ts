@@ -21,7 +21,7 @@ export function isSidebarUtilityPage(pathname: string) {
     pathname === "/agents" ||
     pathname === "/tasks" ||
     pathname.startsWith("/discussions") ||
-    /^\/(pull-requests|issues|workflows)\/?$/.test(pathname)
+    /^\/(pull-requests|issues|workflows|wrapped)\/?$/.test(pathname)
   );
 }
 

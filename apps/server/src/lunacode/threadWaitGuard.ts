@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 const launchWakeCounts = new Map<string, number>();
 const consecutiveWaitTimeouts = new Map<string, number>();

@@ -1,4 +1,7 @@
-import type { ServerProviderUsageLimits, ServerProviderUsageWindow } from "@t3tools/contracts";
+import type {
+  ServerProviderUsageLimits,
+  ServerProviderUsageWindow,
+} from "@t3tools/contracts/providerUsageLimits";
 import { type LimitAccount, remainingPercent, resetCountdown } from "@t3tools/shared/usageLimits";
 
 const WINDOW_KIND_RANK: Record<ServerProviderUsageWindow["kind"], number> = {

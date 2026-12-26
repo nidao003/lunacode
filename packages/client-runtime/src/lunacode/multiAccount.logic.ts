@@ -1,12 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Pure presentation helper outside an Effect runtime; clock-bound callers pass explicit `now`.
-import {
-  PROVIDER_DISPLAY_NAMES,
-  type ProviderDriverKind,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
-  type ServerProvider,
-  resolveProviderInstanceEnabled,
-} from "@t3tools/contracts";
+import { PROVIDER_DISPLAY_NAMES } from "@t3tools/contracts/model";
+import type {
+  ProviderDriverKind,
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { resolveProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import { extractCompactQuotaBadges, type LunaCompactQuotaBadge } from "./usageLimitsView.logic.ts";
 
 export type AccountIsolationKind = "isolated" | "auto-isolated" | "default" | "shared-warning";

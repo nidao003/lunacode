@@ -1,4 +1,4 @@
-import type { OrchestrationV2Subagent } from "@t3tools/contracts";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
 
 export interface SubagentFollowUpDraft {
   readonly title: string;

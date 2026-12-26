@@ -1,14 +1,14 @@
-import {
-  ThreadId,
-  type LunaDiscussion,
-  type LunaDiscussionCreateFormat,
-  type LunaDiscussionFormat,
-  type LunaDiscussionMember,
-  type LunaDiscussionPhase,
-  type LunaDiscussionRequirementPreset,
-  type LunaDiscussionRequirements,
-  type LunaDiscussionTurn,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  LunaDiscussion,
+  LunaDiscussionCreateFormat,
+  LunaDiscussionFormat,
+  LunaDiscussionMember,
+  LunaDiscussionPhase,
+  LunaDiscussionRequirementPreset,
+  LunaDiscussionRequirements,
+  LunaDiscussionTurn,
+} from "@t3tools/contracts/lunaDiscussions";
 
 const LUNA_DISCUSSION_THREAD_PREFIX = "luna-disc:";
 

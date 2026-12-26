@@ -1,4 +1,4 @@
-import { type ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { MessageSquareIcon, MessagesSquareIcon } from "lucide-react";
 

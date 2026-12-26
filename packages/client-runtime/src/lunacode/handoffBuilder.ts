@@ -1,4 +1,7 @@
-import type { OrchestrationV2PlanArtifact, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type {
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ThreadStructureVisibleTurnItem } from "../state/models.ts";
 
 export interface BuildDeterministicHandoffInput {

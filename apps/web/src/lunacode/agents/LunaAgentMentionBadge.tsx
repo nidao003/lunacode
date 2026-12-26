@@ -1,4 +1,4 @@
-import type { LunaAgentAccessMode } from "@t3tools/contracts";
+import type { LunaAgentAccessMode } from "@t3tools/contracts/lunaAgents";
 import { LockIcon, WrenchIcon } from "lucide-react";
 
 import { Badge } from "../../components/ui/badge";

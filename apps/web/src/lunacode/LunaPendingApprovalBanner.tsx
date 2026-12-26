@@ -2,7 +2,8 @@ import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { type ProviderApprovalDecision, type RuntimeRequestId } from "@t3tools/contracts";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, ShieldIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useState } from "react";

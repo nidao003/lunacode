@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type { DailyTotals } from "@t3tools/shared/usageMerge";
 
 export type LunaActivityHeatmapMode = "daily" | "weekly" | "cumulative";

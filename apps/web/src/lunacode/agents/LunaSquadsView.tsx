@@ -3,7 +3,8 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, type LunaSquad, type LunaSquadUpsertInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { LunaSquad, LunaSquadUpsertInput } from "@t3tools/contracts/lunaAgents";
 import { formatFlowSpecJson } from "@t3tools/shared/lunacodeFlowPresets";
 import { compileSquadToFlowSpec, summarizeSquadTopology } from "@t3tools/shared/lunaSquadCompiler";
 import { createSquadCopySeed } from "@t3tools/shared/lunaSquadTemplates";

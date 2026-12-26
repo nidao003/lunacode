@@ -1,9 +1,9 @@
 {
-  "claudeSystemAppendBytes": 6972,
-  "codexAdditionalContextBytes": 8763,
-  "defaultTopLevelMcpJsonBytes": 41251,
-  "delegatedSubagentMcpJsonBytes": 16592,
-  "mcpToolListJsonBytes": 66456,
+  "claudeSystemAppendBytes": 6968,
+  "codexAdditionalContextBytes": 8759,
+  "defaultTopLevelMcpJsonBytes": 41411,
+  "delegatedSubagentMcpJsonBytes": 16721,
+  "mcpToolListJsonBytes": 66614,
   "subagentCodexAdditionalContextBytes": 871,
   "subagentSystemAppendBytes": 904
 }

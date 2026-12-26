@@ -1,9 +1,6 @@
-import type {
-  EnvironmentId,
-  ProviderDriverKind,
-  ServerProvider,
-  ServerProviderSubProvider,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderSubProvider } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 

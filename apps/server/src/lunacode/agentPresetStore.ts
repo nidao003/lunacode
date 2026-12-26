@@ -11,7 +11,7 @@ import {
   type LunaSquadListResult,
   type LunaSquadSaveResult,
   type LunaSquadUpsertInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAgents";
 import {
   parseLunaAgentMarkdown,
   serializeLunaAgentMarkdown,

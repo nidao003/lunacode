@@ -24,7 +24,7 @@
 
 > **Current version:** **LunaCode 1.4.0**, based on upstream **T3 Code v0.1.17**. Read the [bilingual release notes](./docs/releases/v1.4.0.md).
 
-LunaCode runs the coding agents already installed on your machine and unifies them across **Desktop**, **Web**, and **Mobile (iOS & Android)**. It supports Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, Kimi Code, and any [ACP](./docs/user/providers-acp.md) agent using your own subscriptions and credentials.
+LunaCode runs the coding agents already installed on your machine and unifies them across **Desktop**, **Web**, and **Mobile (iOS & Android)**. It supports Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, GitHub Copilot, Kimi Code, and any [ACP](./docs/user/providers-acp.md) agent using your own subscriptions and credentials.
 
 ---
 

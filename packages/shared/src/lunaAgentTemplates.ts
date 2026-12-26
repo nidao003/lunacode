@@ -1,4 +1,4 @@
-import type { LunaAgentPresetUpsertInput } from "@t3tools/contracts";
+import type { LunaAgentPresetUpsertInput } from "@t3tools/contracts/lunaAgents";
 
 export interface LunaAgentTemplate extends LunaAgentPresetUpsertInput {
   readonly badge: string;

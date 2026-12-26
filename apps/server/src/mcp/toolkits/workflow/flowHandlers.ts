@@ -1,4 +1,5 @@
-import { type FlowSpec, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { FlowSpec } from "@t3tools/contracts/workflowFlow";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

@@ -1,4 +1,5 @@
-import { ChatAttachmentId, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

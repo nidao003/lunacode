@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { LUNACODE_BRAND_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";

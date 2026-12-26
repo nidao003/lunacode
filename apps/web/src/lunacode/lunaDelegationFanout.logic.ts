@@ -1,4 +1,7 @@
-import type { OrchestrationV2Subagent, OrchestrationV2TurnItemStatus } from "@t3tools/contracts";
+import type {
+  OrchestrationV2Subagent,
+  OrchestrationV2TurnItemStatus,
+} from "@t3tools/contracts/orchestrationV2";
 
 export type FanoutNodeStatus = "active" | "completed" | "failed" | "pending";
 

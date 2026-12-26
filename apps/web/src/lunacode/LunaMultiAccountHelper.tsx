@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { Button } from "~/components/ui/button";
 import { buildClaudeIsolatedLoginCommand, buildIsolatedClaudeHomePath } from "./multiAccount.logic";
 

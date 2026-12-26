@@ -1,15 +1,17 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
-  isCompactionCommandMessage,
-  isListedThreadLineage,
   type LunaAutoCompactionConfig,
   type LunaAutoCompactionFuseReason,
   type LunaAutoCompactionRule,
-  type OrchestrationV2ThreadProjection,
-  type ProviderDriverKind,
   resolveLunaAutoCompactionForDriver,
-  type RunId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAutoCompaction";
+import {
+  isCompactionCommandMessage,
+  isListedThreadLineage,
+  type OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 

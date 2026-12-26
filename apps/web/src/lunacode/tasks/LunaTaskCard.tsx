@@ -1,10 +1,6 @@
-import {
-  type EnvironmentId,
-  type LunaAgentPreset,
-  type LunaSquad,
-  type LunaTask,
-  type LunaTaskTransitionAction,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts/lunaAgents";
+import type { LunaTask, LunaTaskTransitionAction } from "@t3tools/contracts/lunaTasks";
 import { unfinishedDependencies } from "@t3tools/shared/lunaTasks";
 import { Link } from "@tanstack/react-router";
 import { AlertTriangleIcon, CheckIcon, ExternalLinkIcon, PlayIcon, SendIcon } from "lucide-react";

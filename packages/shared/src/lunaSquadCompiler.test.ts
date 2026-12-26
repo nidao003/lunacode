@@ -1,4 +1,5 @@
-import { FlowSpec, type LunaAgentPreset, type LunaSquad } from "@t3tools/contracts";
+import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts/lunaAgents";
+import { FlowSpec } from "@t3tools/contracts/workflowFlow";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import {

@@ -1,4 +1,4 @@
-import type { FlowSpec } from "@t3tools/contracts";
+import type { FlowSpec } from "@t3tools/contracts/workflowFlow";
 import * as Schema from "effect/Schema";
 
 import type { WorkflowDefinition } from "../workflow.ts";

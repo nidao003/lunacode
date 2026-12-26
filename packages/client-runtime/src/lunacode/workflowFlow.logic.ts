@@ -1,3 +1,4 @@
+import type { WorkflowQuestion, WorkflowRun, WorkflowStep } from "@t3tools/contracts/workflow";
 import {
   type FlowAgentNode,
   type FlowDryRunLayer,
@@ -6,10 +7,7 @@ import {
   type FlowNode,
   FlowSpec,
   type FlowValidationIssue,
-  type WorkflowQuestion,
-  type WorkflowRun,
-  type WorkflowStep,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflowFlow";
 import {
   type CrossProviderRoleAssignment,
   DEFAULT_SEED_FLOW_TEMPLATES,

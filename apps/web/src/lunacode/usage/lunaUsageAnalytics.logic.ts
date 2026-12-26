@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "../../components/usage/usageProviders";

@@ -7,12 +7,9 @@ import {
   isFlowDefinitionFile,
   parseFlowSpecSafe,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
-import {
-  type EnvironmentId,
-  type FlowSpec,
-  type WorkflowStep,
-  type WorkflowSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep, WorkflowSummary } from "@t3tools/contracts/workflow";
+import type { FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { useAtomValue } from "@effect/atom-react";
 import { PlayIcon, UsersIcon, WorkflowIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

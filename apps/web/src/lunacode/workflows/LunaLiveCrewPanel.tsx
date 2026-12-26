@@ -7,7 +7,8 @@ import {
   readWorkflowQuestion,
   type WorkflowQuestionChoice,
 } from "@t3tools/client-runtime/workflows";
-import { type EnvironmentId, type WorkflowQuestion } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowQuestion } from "@t3tools/contracts/workflow";
 import { BotIcon, GitForkIcon, MessageSquareIcon, ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
 

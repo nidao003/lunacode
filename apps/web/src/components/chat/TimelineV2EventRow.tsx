@@ -1,7 +1,7 @@
 import { WorkLogBlock } from "./WorkLog";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
-import { type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { environmentThreadDetails } from "../../state/threads";
 import {
   subagentGroupSummary,
@@ -84,6 +84,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
       environmentId={ctx.activeThreadEnvironmentId}
       item={item}
       resourceSummary={row.resourceSummary}
+      stoppedBy={row.stoppedBy}
       runs={ctx.runs}
       onOpenThread={ctx.onOpenThread}
       onRetryWorkspacePreparation={
@@ -231,7 +232,10 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
             <LunaDelegationMiniProgress agents={agents} />
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            <AgentElapsed agent={subagentGroupTiming(agents)} />
+            <AgentElapsed
+              environmentId={ctx.activeThreadEnvironmentId}
+              agent={subagentGroupTiming(agents)}
+            />
           </span>
           <ChevronDownIcon
             aria-hidden

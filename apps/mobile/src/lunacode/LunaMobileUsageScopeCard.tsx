@@ -6,7 +6,8 @@ import {
   type UsageAccountOption,
   type UsageProjectOption,
 } from "@t3tools/client-runtime/lunacode/usage-filters";
-import type { ProviderInstanceConfig, ServerProvider } from "@t3tools/contracts";
+import type { ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { formatCount, formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import type { MergedUsage } from "@t3tools/shared/usageMerge";
 import { useState } from "react";

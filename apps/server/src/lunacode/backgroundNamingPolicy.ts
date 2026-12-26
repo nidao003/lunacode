@@ -1,4 +1,5 @@
-import type { ChatAttachment, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import { formatGeneratedBranchName, sanitizeBranchFragment } from "@t3tools/shared/git";
 
 export type AutoNamingMode = "local" | "ai-merged" | "off";

@@ -1,4 +1,4 @@
-import type { LunaStorageBucketStats } from "@t3tools/contracts";
+import type { LunaStorageBucketStats } from "@t3tools/contracts/lunaStorageStats";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   buildUsageAccountOptions,
   buildUsageProjectOptions,

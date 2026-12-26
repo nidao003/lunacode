@@ -1,10 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { BotIcon, LocateFixedIcon, MessageSquarePlusIcon, PlusIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 

@@ -4,7 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { makeCliproxyApi } from "./cliproxyApi.ts";
 
@@ -397,7 +399,7 @@ describe("CLIProxyAPI built-in management API", () => {
         }),
       });
       const { accounts: result, unreadProviders } = yield* (yield* test.api).readAccounts(config);
-      expect(result.map((account) => account.driver)).toEqual(["grok"]);
+      expect(result.map((account) => account.driver)).toEqual(["cursor"]);
       expect(unreadProviders).toEqual(["antigravity", "kiro"]);
       expect(test.requests.map((request) => request.body?.auth_index)).not.toContain("k");
       expect(test.requests.map((request) => request.body?.auth_index)).not.toContain("g");

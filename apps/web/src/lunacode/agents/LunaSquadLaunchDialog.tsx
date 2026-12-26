@@ -6,13 +6,12 @@ import {
 import {
   CommandId,
   GitRefName,
-  ProviderInstanceId,
   TrimmedNonEmptyString,
   type EnvironmentId,
-  type LunaAgentPreset,
-  type LunaSquad,
-  type ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts/lunaAgents";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { buildSquadCaptainPrompt, summarizeSquadTopology } from "@t3tools/shared/lunaSquadCompiler";
 import { useNavigate } from "@tanstack/react-router";
 import { AlertCircleIcon, PlayIcon } from "lucide-react";

@@ -1,4 +1,5 @@
-import { type LunaTask, LunaTaskId, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts";
+import { ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { type LunaTask, LunaTaskId } from "@t3tools/contracts/lunaTasks";
 import { describe, expect, it } from "vite-plus/test";
 import {
   checkTaskDependencies,

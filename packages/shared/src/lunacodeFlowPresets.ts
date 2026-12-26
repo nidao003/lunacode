@@ -1,4 +1,4 @@
-import type { FlowSpec } from "@t3tools/contracts";
+import type { FlowSpec } from "@t3tools/contracts/workflowFlow";
 
 export type FlowStarterTemplateId =
   | "bug-repro-fix"

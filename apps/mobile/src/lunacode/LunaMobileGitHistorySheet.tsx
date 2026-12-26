@@ -10,14 +10,14 @@ import {
   type RepositoryHistoryScope,
   type RepositoryRefKind,
 } from "@t3tools/client-runtime/lunacode/repository-history";
-import {
-  EnvironmentId,
-  type ReviewCommitDetailsResult,
-  type ReviewCommitSha,
-  type ReviewRepositoryHistoryCommit,
-  type ReviewRepositoryHistoryCursor,
-  type ReviewRepositoryHistoryResult,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ReviewCommitDetailsResult,
+  ReviewCommitSha,
+  ReviewRepositoryHistoryCommit,
+  ReviewRepositoryHistoryCursor,
+  ReviewRepositoryHistoryResult,
+} from "@t3tools/contracts/review";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

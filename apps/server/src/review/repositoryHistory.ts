@@ -1,5 +1,5 @@
+import { GitCommandError } from "@t3tools/contracts/git";
 import {
-  GitCommandError,
   REVIEW_REPOSITORY_HISTORY_DEFAULT_LIMIT,
   REVIEW_REPOSITORY_HISTORY_MAX_TIPS,
   type ReviewCommitDetailsInput,
@@ -8,7 +8,7 @@ import {
   type ReviewRepositoryHistoryInput,
   type ReviewRepositoryHistoryResult,
   type ReviewRepositoryRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 import * as Effect from "effect/Effect";
 import type { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 

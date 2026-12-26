@@ -9,7 +9,8 @@ import {
 } from "@t3tools/client-runtime/lunacode/context-telemetry";
 import type { DeterministicHandoffResult } from "@t3tools/client-runtime/lunacode/handoff-builder";
 import { DEFAULT_COMPACT_TEMPLATE_TEXT } from "@t3tools/client-runtime/lunacode/preferences";
-import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState } from "@t3tools/contracts/lunaAutoCompaction";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
 import {

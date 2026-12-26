@@ -2,7 +2,7 @@ import { RelayManagedEndpoint } from "@t3tools/contracts/relay";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { t3ConnectMcpUrl } from "../cloud/t3ConnectState";
+import { t3ConnectMcpUrl } from "@t3tools/client-runtime/t3-connect-state";
 
 const decodeEndpoint = Schema.decodeUnknownSync(RelayManagedEndpoint);
 

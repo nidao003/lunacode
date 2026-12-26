@@ -1,7 +1,7 @@
-import {
-  type LunaDiscussionCreateFormat,
-  type LunaDiscussionRequirements,
-} from "@t3tools/contracts";
+import type {
+  LunaDiscussionCreateFormat,
+  LunaDiscussionRequirements,
+} from "@t3tools/contracts/lunaDiscussions";
 import { DEFAULT_DRAFT_DISCUSSION_REQUIREMENTS } from "@t3tools/shared/lunaDiscussion";
 import { create } from "zustand";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { WorkflowQuestion, WorkflowRun, WorkflowStep } from "@t3tools/contracts";
+import type { WorkflowQuestion, WorkflowRun, WorkflowStep } from "@t3tools/contracts/workflow";
 
 import {
   FLOW_TEMPLATES,

@@ -5,7 +5,7 @@ import {
   type FlowEdge,
   type FlowNode,
   type FlowValidationIssue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflowFlow";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 

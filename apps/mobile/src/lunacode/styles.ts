@@ -6,7 +6,8 @@ import type {
 import type { DeterministicHandoffResult } from "@t3tools/client-runtime/lunacode/handoff-builder";
 import type { SubscriptionTierTone } from "@t3tools/client-runtime/lunacode/subscription-tier";
 import type { AccountQuotaHealth } from "@t3tools/client-runtime/lunacode/usage-limits-view";
-import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState } from "@t3tools/contracts/lunaAutoCompaction";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 
 export interface LunaMobileThreadContextProps {
   readonly telemetry: LunaContextTelemetry;

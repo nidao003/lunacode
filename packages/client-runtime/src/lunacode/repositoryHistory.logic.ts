@@ -4,7 +4,7 @@ import type {
   ReviewRepositoryHistoryCursor,
   ReviewRepositoryHistoryResult,
   ReviewRepositoryRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 
 export type RepositoryHistoryScope = "all" | "current";
 export type RepositoryRefKind = "head" | "branch" | "remote" | "tag";

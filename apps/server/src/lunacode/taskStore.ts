@@ -1,16 +1,17 @@
 import {
   CommandId,
   MessageId,
-  type LunaAgentPreset,
-  type LunaAgentStoreError,
-  type LunaSquad,
-  type ModelSelection,
   type ProjectId,
-  type RuntimeMode,
-  type ServerProvider,
   type ThreadId,
-  isProviderAvailable,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  LunaAgentPreset,
+  LunaAgentStoreError,
+  LunaSquad,
+} from "@t3tools/contracts/lunaAgents";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { type ServerProvider, isProviderAvailable } from "@t3tools/contracts/server";
 import {
   LunaTask,
   LunaTaskId,
@@ -28,7 +29,7 @@ import {
   type LunaTaskUpdateInput,
   type LunaTaskUpdateResult,
   type LunaTaskWorkspaceMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaTasks";
 import { buildSquadCaptainPrompt } from "@t3tools/shared/lunaSquadCompiler";
 import {
   checkTaskDependencies,

@@ -1,4 +1,4 @@
-import type { LunaAgentPresetUpsertInput } from "@t3tools/contracts";
+import type { LunaAgentPresetUpsertInput } from "@t3tools/contracts/lunaAgents";
 import { LUNA_AGENT_TEMPLATES } from "@t3tools/shared/lunaAgentTemplates";
 import { BotIcon, FilePlus2Icon, LockIcon, WrenchIcon } from "lucide-react";
 

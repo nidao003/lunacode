@@ -11,12 +11,9 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  type EnvironmentId,
-  type FlowNode,
-  type FlowSpec,
-  type WorkflowDefinitionProblem,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowDefinitionProblem } from "@t3tools/contracts/workflow";
+import type { FlowNode, FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import {

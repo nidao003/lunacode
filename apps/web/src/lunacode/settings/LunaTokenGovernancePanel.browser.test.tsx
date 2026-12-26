@@ -3,10 +3,9 @@ import "~/index.css";
 import {
   DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
   type LunaTokenPolicyUpdateInput,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaTokenPolicy";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { LunaTokenGovernancePanelView } from "./LunaTokenGovernancePanel";

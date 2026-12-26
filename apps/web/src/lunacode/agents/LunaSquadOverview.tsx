@@ -1,4 +1,4 @@
-import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts";
+import type { LunaAgentPreset, LunaSquad } from "@t3tools/contracts/lunaAgents";
 import {
   DEFAULT_CAPTAIN_LABEL,
   DEFAULT_CAPTAIN_ROLE_SUMMARY,

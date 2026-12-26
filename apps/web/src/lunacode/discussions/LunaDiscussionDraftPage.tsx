@@ -3,15 +3,13 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  isProviderAvailable,
-  TrimmedNonEmptyString,
-  type LunaDiscussionCreateFormat,
-  type LunaDiscussionRequirementPreset,
-  type LunaDiscussionRequirements,
-  type ProjectId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { TrimmedNonEmptyString, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  LunaDiscussionCreateFormat,
+  LunaDiscussionRequirementPreset,
+  LunaDiscussionRequirements,
+} from "@t3tools/contracts/lunaDiscussions";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
 import {
   estimateDiscussionTurns,
   LUNA_DISCUSSION_PRESET_TEMPLATES,

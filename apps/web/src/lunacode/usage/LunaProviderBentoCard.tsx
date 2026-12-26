@@ -1,8 +1,6 @@
-import type {
-  ServerProvider,
-  ServerProviderUsageWindow,
-  UsageProviderKind,
-} from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import { formatPercent, formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import { remainingPercent } from "@t3tools/shared/usageLimits";

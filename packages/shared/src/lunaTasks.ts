@@ -3,7 +3,7 @@ import type {
   LunaTaskExecutor,
   LunaTaskStatus,
   LunaTaskTransitionAction,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaTasks";
 
 export const LUNA_TASK_BOARD_STATUSES = [
   "pending",

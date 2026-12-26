@@ -20,7 +20,7 @@ export function retryClerkLoad() {
     void getLunaAccessToken();
     return;
   }
-  // Clerk caches its failed script load for the life of the page and never
-  // retries, so a reload is the only recovery.
+  // Clerk never retries a failed script load. managedAuth starts it over when the
+  // network returns; for any other failure a reload is the only recovery.
   window.location.reload();
 }

@@ -4,7 +4,7 @@ import {
   type LunaPreferences,
   sanitizeLunaPreferences,
 } from "@t3tools/client-runtime/lunacode/preferences";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { mobilePreferencesAtom, saveMobilePreferences } from "../state/preferences";
 import { useAtomCommand } from "../state/use-atom-command";

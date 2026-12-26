@@ -1,10 +1,10 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_LUNA_AUTO_COMPACTION_CONFIG,
   LunaAutoCompactionConfig,
   LunaAutoCompactionError,
   type LunaAutoCompactionThreadState,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAutoCompaction";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

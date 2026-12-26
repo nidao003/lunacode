@@ -11,15 +11,15 @@ import {
   type RepositoryRefKind,
 } from "@t3tools/client-runtime/lunacode/repository-history";
 import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
-  RepositoryIdentity,
   ReviewCommitDetailsResult,
   ReviewCommitSha,
   ReviewRepositoryHistoryCommit,
   ReviewRepositoryHistoryCursor,
   ReviewRepositoryHistoryResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/review";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";

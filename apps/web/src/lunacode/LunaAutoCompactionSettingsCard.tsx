@@ -1,14 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_LUNA_AUTO_COMPACTION_CONFIG,
-  type EnvironmentId,
   listCompactableAutoCompactionDrivers,
   type LunaAutoCompactionConfig,
   type LunaAutoCompactionRule,
   pickLunaAutoCompactionRule,
   resolveLunaAutoCompactionForDriver,
   withLunaAutoCompactionDriverOverride,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAutoCompaction";
 import { useState } from "react";
 import { SettingsGroup } from "~/components/settings/SettingsGroup";
 import { useOptionalSettingsScope } from "~/components/settings/SettingsScopeContext";

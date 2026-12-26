@@ -12,7 +12,8 @@ import {
 } from "@t3tools/client-runtime/lunacode/usage-limits-view";
 import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
-import type { ServerProviderUsageWindow, UsageProviderKind } from "@t3tools/contracts";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
   displayLimitWindows,
   type LimitAccount,

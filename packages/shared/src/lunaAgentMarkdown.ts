@@ -4,7 +4,7 @@ import {
   type LunaAgentIsolation,
   type LunaAgentPresetUpsertInput,
   type LunaDelegationRole,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAgents";
 import { parse as parseYamlString, stringify as stringifyYamlValue } from "yaml";
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/;

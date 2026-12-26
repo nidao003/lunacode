@@ -3,13 +3,9 @@ import {
   formatFlowSpecJson,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import {
-  EnvironmentId,
-  type WorkflowQuestion,
-  type WorkflowRun,
-  type WorkflowStep,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowQuestion, WorkflowRun, WorkflowStep } from "@t3tools/contracts/workflow";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

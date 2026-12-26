@@ -1,5 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type {
-  EnvironmentId,
   FlowAgentNode,
   FlowEdge,
   FlowEndNode,
@@ -8,8 +9,7 @@ import type {
   FlowOutputField,
   FlowScriptNode,
   FlowSpec,
-  RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflowFlow";
 import { ArrowRightIcon, PlusIcon, Trash2Icon } from "lucide-react";
 
 import { Badge } from "../../components/ui/badge";

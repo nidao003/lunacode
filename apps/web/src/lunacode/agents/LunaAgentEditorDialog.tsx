@@ -3,15 +3,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { type EnvironmentId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type LunaAgentAccessMode,
   type LunaAgentIsolation,
   type LunaAgentPresetUpsertInput,
   LunaAgentPresetId,
   type LunaDelegationRole,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAgents";
 import {
   parseLunaAgentMarkdown,
   serializeLunaAgentMarkdown,

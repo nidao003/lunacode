@@ -1,4 +1,5 @@
-import type { LunaAutoCompactionThreadState, ProviderDriverKind } from "@t3tools/contracts";
+import type { LunaAutoCompactionThreadState } from "@t3tools/contracts/lunaAutoCompaction";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 

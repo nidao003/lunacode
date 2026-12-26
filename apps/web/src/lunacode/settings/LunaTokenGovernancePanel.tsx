@@ -1,8 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
-  DEFAULT_SERVER_SETTINGS,
-  type EnvironmentId,
   type LunaAutoNamingMode,
   type LunaDefaultReasoningEffortOverride,
   type LunaSubagentCacheTtl,
@@ -10,9 +9,10 @@ import {
   type LunaTokenPolicyUpdateInput,
   type LunaTokenPreset,
   lunaTokenPresetDefaults,
-  type ModelSelection,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaTokenPolicy";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { useState } from "react";
 import { SettingsGroup } from "~/components/settings/SettingsGroup";
 import { useOptionalSettingsScope } from "~/components/settings/SettingsScopeContext";

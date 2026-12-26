@@ -3,7 +3,7 @@ import {
   type LiveFlowOverlay,
   type LiveNodeStatus,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
-import type { FlowNode, FlowSpec } from "@t3tools/contracts";
+import type { FlowNode, FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { Pressable, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 

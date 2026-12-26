@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useCloudAuth } from "../lunacode/cloudAuth";
 import { Link } from "@tanstack/react-router";
 import { T } from "gt-react";

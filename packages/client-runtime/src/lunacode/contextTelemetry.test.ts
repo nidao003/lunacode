@@ -1,5 +1,4 @@
 import {
-  DEFAULT_LUNA_TOKEN_POLICY_SETTINGS,
   MessageId,
   NodeId,
   ProviderTurnId,
@@ -7,7 +6,8 @@ import {
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_LUNA_TOKEN_POLICY_SETTINGS } from "@t3tools/contracts/lunaTokenPolicy";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

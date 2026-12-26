@@ -4,8 +4,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { Link } from "@tanstack/react-router";
-import type { ScheduledTaskId } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLocale, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CheckCircle2Icon, Clock3Icon, InboxIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";

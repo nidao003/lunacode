@@ -1,17 +1,12 @@
 import "~/index.css";
 
-import {
-  EnvironmentId,
-  LunaDiscussionId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  type LunaAgentPreset,
-  type LunaDiscussion,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { LunaAgentPreset } from "@t3tools/contracts/lunaAgents";
+import { LunaDiscussionId, type LunaDiscussion } from "@t3tools/contracts/lunaDiscussions";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

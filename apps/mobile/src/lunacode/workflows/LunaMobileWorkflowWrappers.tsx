@@ -4,7 +4,9 @@ import {
   parseFlowSpecSafe,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
 import type { WorkflowRunNode } from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, FlowSpec, WorkflowStep } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowStep } from "@t3tools/contracts/workflow";
+import type { FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { useNavigation } from "@react-navigation/native";
 import { useState, type ReactNode } from "react";
 import { View } from "react-native";

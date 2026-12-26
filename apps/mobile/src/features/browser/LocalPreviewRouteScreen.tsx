@@ -1,5 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { normalizePreviewUrl } from "@t3tools/shared/preview";
 import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { msg, useGT, useMessages } from "gt-react-native";

@@ -11,12 +11,9 @@ import {
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
 import { projectedSubagentsToRuntime } from "@t3tools/client-runtime/state/subagentRuntime";
-import {
-  type EnvironmentId,
-  type OrchestrationV2TurnItem,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";
 import { BotIcon, CheckIcon, GitForkIcon, MessageSquareIcon, SquareIcon } from "lucide-react";
@@ -238,9 +235,9 @@ export function LunaDelegationCard(props: {
               driver={props.item.driver}
               elapsed={
                 runtimeAgent ? (
-                  <AgentElapsed agent={runtimeAgent} />
+                  <AgentElapsed environmentId={environmentId} agent={runtimeAgent} />
                 ) : (
-                  <AgentElapsed agent={timing} />
+                  <AgentElapsed environmentId={environmentId} agent={timing} />
                 )
               }
               status={status}
@@ -282,7 +279,7 @@ export function LunaDelegationCard(props: {
 
         <footer className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-2xs">
           <span className="text-muted-foreground tabular-nums">
-            <AgentElapsed agent={timing} />
+            <AgentElapsed environmentId={environmentId} agent={timing} />
           </span>
           <div className="flex items-center gap-3">
             {open !== null ? (

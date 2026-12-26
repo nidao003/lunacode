@@ -1,6 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { isLunaDiscussionMemberThreadId } from "@t3tools/shared/lunaDiscussion";
-import type { EnvironmentId, ProjectId, ScheduledTask, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,

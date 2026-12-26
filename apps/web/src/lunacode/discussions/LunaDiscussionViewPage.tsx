@@ -3,14 +3,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
   LunaDiscussionId,
-  TrimmedNonEmptyString,
   type LunaDiscussion,
   type LunaDiscussionControlAction,
   type LunaDiscussionMember,
   type LunaDiscussionTurn,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaDiscussions";
 import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   Columns2Icon,

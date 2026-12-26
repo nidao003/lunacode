@@ -1,10 +1,10 @@
+import type { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import type {
   LunaAgentPresetId,
   LunaSquad,
   LunaSquadMember,
   LunaSquadUpsertInput,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAgents";
 
 export const MIN_SQUAD_TOTAL_MEMBERS = 2;
 export const MAX_SQUAD_TOTAL_MEMBERS = 5;

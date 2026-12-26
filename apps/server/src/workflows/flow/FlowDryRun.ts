@@ -1,4 +1,4 @@
-import type { FlowDryRunReport, FlowSpec } from "@t3tools/contracts";
+import type { FlowDryRunReport, FlowSpec } from "@t3tools/contracts/workflowFlow";
 
 import { validateFlowSpec } from "./FlowValidator.ts";
 

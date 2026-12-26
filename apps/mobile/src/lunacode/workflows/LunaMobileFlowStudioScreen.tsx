@@ -6,7 +6,8 @@ import {
   parseFlowSpecSafe,
   validateFlowClient,
 } from "@t3tools/client-runtime/lunacode/workflow-flow";
-import { EnvironmentId, type FlowBotRole, type FlowNode, type FlowSpec } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { FlowBotRole, FlowNode, FlowSpec } from "@t3tools/contracts/workflowFlow";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -1,4 +1,7 @@
-import { ServerProviderUsageWindow, type ServerProviderUsageLimits } from "@t3tools/contracts";
+import {
+  ServerProviderUsageWindow,
+  type ServerProviderUsageLimits,
+} from "@t3tools/contracts/providerUsageLimits";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";

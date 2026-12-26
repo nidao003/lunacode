@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { NodeId, ScopedThreadRef } from "@t3tools/contracts";
+import type { NodeId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
 import { useRightPanelStore } from "../rightPanelStore";

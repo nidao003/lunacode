@@ -1,21 +1,22 @@
 import {
-  DEFAULT_LUNA_AUTO_COMPACTION_CONFIG,
-  listCompactableAutoCompactionDrivers,
-  LunaAutoCompactionConfig,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  resolveLunaAutoCompactionForDriver,
   RunId,
   ThreadId,
   TurnItemId,
-  type ServerProvider,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  DEFAULT_LUNA_AUTO_COMPACTION_CONFIG,
+  listCompactableAutoCompactionDrivers,
+  LunaAutoCompactionConfig,
+  resolveLunaAutoCompactionForDriver,
   withLunaAutoCompactionDriverOverride,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/lunaAutoCompaction";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";

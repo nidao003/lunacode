@@ -1,4 +1,4 @@
-import type { AdvertisedEndpoint } from "@t3tools/contracts";
+import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import { createAdvertisedEndpoint, normalizeHttpBaseUrl } from "@t3tools/shared/advertisedEndpoint";
 
 export type CustomLanEndpointNormalization =

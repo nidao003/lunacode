@@ -1,7 +1,7 @@
-import {
-  type LunaDiscussionRequirementPreset,
-  type LunaDiscussionRequirements,
-} from "@t3tools/contracts";
+import type {
+  LunaDiscussionRequirementPreset,
+  LunaDiscussionRequirements,
+} from "@t3tools/contracts/lunaDiscussions";
 import { LUNA_DISCUSSION_PRESET_TEMPLATES } from "@t3tools/shared/lunaDiscussion";
 
 import { type DelegationProviderCandidate } from "../lunaDelegationDialog.logic";

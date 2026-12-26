@@ -1,4 +1,4 @@
-import type { FlowSpec, FlowTrigger } from "@t3tools/contracts";
+import type { FlowSpec, FlowTrigger } from "@t3tools/contracts/workflowFlow";
 import { PlusIcon, ShieldAlertIcon, Trash2Icon, ZapIcon } from "lucide-react";
 
 import { Badge } from "../../components/ui/badge";
