@@ -1,3 +1,7 @@
+import {
+  LUNACODE_BRAND_NAME,
+  LUNACODE_CONNECT_NAME,
+} from "@t3tools/client-runtime/lunacode/brand-display";
 import type { RelayAgentActivityAggregateState } from "@t3tools/contracts/relay";
 import { msg, part, plural } from "gt-i18n";
 
@@ -135,12 +139,12 @@ export function buildAgentActivityWidgetPayload(
     return {
       props: {
         text: agentActivityText(0, resolve),
-        title: "T3 Code",
+        title: LUNACODE_BRAND_NAME,
         subtitle:
           source.kind === "signed-out"
-            ? resolve(msg`Sign in to ${{ product: "T3 Connect" }} to see agents`)
+            ? resolve(msg`Sign in to ${{ product: LUNACODE_CONNECT_NAME }} to see agents`)
             : source.kind === "unavailable"
-              ? resolve(msg`Couldn't reach ${{ product: "T3 Connect" }}`)
+              ? resolve(msg`Couldn't reach ${{ product: LUNACODE_CONNECT_NAME }}`)
               : source.kind === "loading"
                 ? resolve(msg("Loading agents…"))
                 : resolve(msg("No active agents")),

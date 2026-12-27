@@ -1,3 +1,4 @@
+import { rebrandCatalogToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import type { WrappedReport } from "@t3tools/shared/wrappedReport";
 import { GTProvider, initializeGT, setLocale } from "gt-react";
 import { createRoot } from "react-dom/client";
@@ -68,7 +69,7 @@ async function mount() {
     defaultLocale: "en",
     locales: ["en", locale],
     loadTranslations: async (requested) =>
-      requested === locale ? (window.__WRAPPED_TRANSLATIONS__ ?? {}) : {},
+      requested === locale ? rebrandCatalogToLunaCode(window.__WRAPPED_TRANSLATIONS__ ?? {}) : {},
   });
   await setLocale(locale);
 

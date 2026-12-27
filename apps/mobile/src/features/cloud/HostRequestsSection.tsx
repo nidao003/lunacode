@@ -1,3 +1,4 @@
+import { LUNACODE_BRAND_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   hostRequestObservedLabel,
@@ -83,7 +84,7 @@ export function HostRequestsSection() {
               {hostName}
             </Text>
             <Text className="text-sm text-clerk-foreground-muted">
-              {gt`Reported: ${{ platform }} ${{ arch }}, ${{ product: "T3 Code" }} ${{ version }}`}
+              {gt`Reported: ${{ platform }} ${{ arch }}, ${{ product: LUNACODE_BRAND_NAME }} ${{ version }}`}
             </Text>
             {observed ? (
               <Text className="text-sm text-clerk-foreground-muted">

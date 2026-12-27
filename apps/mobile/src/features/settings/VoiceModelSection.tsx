@@ -1,3 +1,4 @@
+import { LUNACODE_BRAND_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { speechLanguageLabel } from "@t3tools/client-runtime/speech-model-search";
 import { useMessages, T, useGT, useLocale, Var } from "gt-react-native";
@@ -449,7 +450,7 @@ export function EnvironmentVoiceStatus(props: {
     return (
       <VoiceStatusRow
         label={gt`Local model`}
-        description={gt`No model installed · Add one using ${{ product: "T3 Code" }} on ${{ environment: props.label }}`}
+        description={gt`No model installed · Add one using ${{ product: LUNACODE_BRAND_NAME }} on ${{ environment: props.label }}`}
       />
     );
   return (

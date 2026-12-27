@@ -1,3 +1,4 @@
+import { LUNACODE_BRAND_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 import { useAtomValue } from "@effect/atom-react";
 import { languageSearchTerms } from "@t3tools/client-runtime/locales";
 import { msg, type Msg } from "gt-i18n";
@@ -688,7 +689,11 @@ export function SettingsScreen() {
   const page = (
     <View layout={{ flex: 1 }}>
       <NavigationBar
-        title={showsBrandHeader ? { text: "T3 Code", brand: true } : { text: m(msg("Settings")) }}
+        title={
+          showsBrandHeader
+            ? { text: LUNACODE_BRAND_NAME, brand: true }
+            : { text: m(msg("Settings")) }
+        }
         railCompose
         search={{ placeholder: m(msg("Search settings")), onChange: setQuery }}
         {...(environmentMenu.filters === null ? {} : { filters: environmentMenu.filters })}

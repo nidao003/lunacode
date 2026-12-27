@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import {
   matrixState,
   matrixStateLabel,
@@ -393,7 +394,10 @@ function ServerSections(props: {
               title={agent.label}
               note={
                 agent.unsupported
-                  ? { tone: "muted", text: gt`Uses SSE, which T3 Code doesn't support.` }
+                  ? {
+                      tone: "muted",
+                      text: rebrandTextToLunaCode(gt`Uses SSE, which T3 Code doesn't support.`),
+                    }
                   : null
               }
               {...(single ? {} : { value: m(toolAgentWhere(agent)) })}

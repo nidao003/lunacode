@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { newChatGptAccount, newChatGptAccountId } from "@t3tools/client-runtime/new-provider";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -108,7 +109,9 @@ export function AddCodexAccountDialog({
       <WizardPopup size="wide">
         <WizardHeader
           title={instanceId ? displayName : gt`Add ChatGPT account`}
-          description={gt`T3 Code installs its own copy of Codex, then signs in with your browser.`}
+          description={rebrandTextToLunaCode(
+            gt`T3 Code installs its own copy of Codex, then signs in with your browser.`,
+          )}
         />
         <WizardPanel>
           {instanceId ? (

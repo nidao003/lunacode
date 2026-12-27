@@ -1,3 +1,7 @@
+import {
+  rebrandCatalogToLunaCode,
+  rebrandTextToLunaCode,
+} from "@t3tools/client-runtime/lunacode/brand-display";
 import { resolveLocaleSelection } from "@t3tools/client-runtime/locales";
 import { initializeGT, m as gtM, setLocale, type M } from "gt-i18n";
 import { useSyncExternalStore } from "react";
@@ -36,7 +40,7 @@ export function ensureGTInitialized(): Promise<void> {
     locales: [...SUPPORTED_LOCALES],
     loadTranslations: async (locale) => {
       const load = CATALOGS[locale];
-      return load ? (await load()).default : {};
+      return load ? rebrandCatalogToLunaCode((await load()).default) : {};
     },
   }).catch((error) => {
     gtInitPromise = undefined;
@@ -55,9 +59,11 @@ let requestedGeneration = 0;
 function makeResolver(locale: string): MessageResolver {
   if (locale === DEFAULT_LOCALE) {
     return ((message, values) => {
-      if (message == null || typeof message === "string") return message;
+      if (message == null) return message;
+      if (typeof message === "string") return rebrandTextToLunaCode(message);
       void ensureGTInitialized();
-      return gtM(message, values);
+      const resolved = gtM(message, values);
+      return typeof resolved === "string" ? rebrandTextToLunaCode(resolved) : resolved;
     }) as MessageResolver;
   }
   const plainCache = new Map<string, string>();
@@ -68,10 +74,12 @@ function makeResolver(locale: string): MessageResolver {
       const cached = plainCache.get(message);
       if (cached !== undefined) return cached;
       const resolved = gtM(message, values);
-      plainCache.set(message, resolved);
-      return resolved;
+      const rebranded = typeof resolved === "string" ? rebrandTextToLunaCode(resolved) : resolved;
+      plainCache.set(message, rebranded);
+      return rebranded;
     }
-    return gtM(message, values);
+    const resolved = gtM(message, values);
+    return typeof resolved === "string" ? rebrandTextToLunaCode(resolved) : resolved;
   }) as MessageResolver;
 }
 

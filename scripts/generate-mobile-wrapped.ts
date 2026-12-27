@@ -12,6 +12,7 @@ import { build, type Plugin, transform } from "esbuild";
 import { compile } from "tailwindcss";
 
 import gtConfig from "../apps/web/gt.config.json" with { type: "json" };
+import { rebrandCatalogToLunaCode } from "../packages/client-runtime/src/lunacode/brandDisplay.ts";
 import { providerClients } from "../packages/client-runtime/src/providerClients.ts";
 
 class MobileWrappedBuildError extends Schema.TaggedError<MobileWrappedBuildError>()(
@@ -186,8 +187,8 @@ const generateMobileWrapped = Effect.fn("generateMobileWrapped")(function* () {
     const catalog = yield* fs
       .readFileString(path.join(catalogs, `${locale}.json`))
       .pipe(Effect.flatMap(decodeCatalog));
-    const strings = Object.fromEntries(
-      keys.filter((key) => key in catalog).map((key) => [key, catalog[key]]),
+    const strings = rebrandCatalogToLunaCode(
+      Object.fromEntries(keys.filter((key) => key in catalog).map((key) => [key, catalog[key]])),
     );
     translations.push(
       `    ${yield* encodeString(locale)}: ${yield* encodeString(yield* encodeCatalog(strings))}`,

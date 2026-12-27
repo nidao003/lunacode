@@ -17,6 +17,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { isElectron } from "~/env";
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
@@ -53,7 +54,7 @@ function Mark({ className }: { readonly className: string }) {
       viewBox={MARK_BOX}
       preserveAspectRatio="xMinYMax meet"
       aria-hidden="true"
-      className={cn("block h-[clamp(132px,33vh,420px)] w-auto max-w-full fill-current", className)}
+      className={cn("block h-[clamp(88px,23vh,290px)] w-auto max-w-full fill-current", className)}
     >
       <path d={T3_WORDMARK_PATH} />
     </svg>
@@ -119,7 +120,7 @@ function Machine({ env }: { readonly env: EnvironmentWrappedStatus }) {
     ready: null,
     loading: gt`reading…`,
     offline: gt`offline`,
-    outdated: gt`update T3 Code there`,
+    outdated: rebrandTextToLunaCode(gt`update T3 Code there`),
     denied: gt`no access to its history`,
     failed: gt`could not be read`,
   }[env.status];

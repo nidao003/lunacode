@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { managedRelaySessionAtom } from "@t3tools/client-runtime/relay";
 import {
   connectableWrappedEnvironments,
@@ -120,7 +121,7 @@ function WrappedWebViewStage({
     let active = true;
     const dir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
     if (!dir) return;
-    const uri = `${dir}t3-wrapped-${report.year}-${appearance}-${locale}-${bundleVersion}.html`;
+    const uri = `${dir}lunacode-wrapped-${report.year}-${appearance}-${locale}-${bundleVersion}.html`;
     const html = wrappedWebDocument({
       bundle: wrappedBundle,
       report,
@@ -140,7 +141,7 @@ function WrappedWebViewStage({
     };
   }, [report, topInset, bottomInset, appearance, locale, bundleVersion]);
 
-  const filename = `t3-code-wrapped-${report.year}.png`;
+  const filename = `lunacode-wrapped-${report.year}.png`;
   const handleMessage = (event: WebViewMessageEvent) => {
     const payload = parseWrappedWebViewMessage(event.nativeEvent.data);
     if (!payload) return;
@@ -261,7 +262,7 @@ export function WrappedRouteScreen() {
     ready: null,
     loading: gt`reading…`,
     offline: gt`offline`,
-    outdated: gt`update T3 Code there`,
+    outdated: rebrandTextToLunaCode(gt`update T3 Code there`),
     denied: gt`no access to its history`,
     failed: gt`could not be read`,
   };

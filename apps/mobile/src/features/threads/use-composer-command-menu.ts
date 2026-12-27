@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
 import {
   composerSearchQuery,
@@ -182,7 +183,7 @@ export function buildComposerSlashCommandItems(
       type: "slash-command",
       command: "wrapped",
       label: "/wrapped",
-      description: resolve(msg("Open your T3 Code Wrapped 2026")),
+      description: rebrandTextToLunaCode(resolve(msg("Open your T3 Code Wrapped 2026"))),
     });
   }
 

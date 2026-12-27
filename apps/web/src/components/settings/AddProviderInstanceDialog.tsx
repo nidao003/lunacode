@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { useAtomValue } from "@effect/atom-react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { acpRegistryAgentConfig } from "@t3tools/client-runtime/acp-agents";
@@ -201,7 +202,9 @@ function CodexAccountChoice({
     {
       value: "chatgpt",
       title: gt`ChatGPT account`,
-      description: gt`T3 Code installs its own copy of Codex and signs it in with your browser.`,
+      description: rebrandTextToLunaCode(
+        gt`T3 Code installs its own copy of Codex and signs it in with your browser.`,
+      ),
     },
   ] as const;
   return (

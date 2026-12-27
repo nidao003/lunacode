@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -295,7 +296,9 @@ function ProviderInstallationRow(
       : program.customBinary
         ? gt`Check the command below.`
         : provider.setup?.canInstall !== true
-          ? gt`T3 Code can't install it here. Install it yourself or set its command below.`
+          ? rebrandTextToLunaCode(
+              gt`T3 Code can't install it here. Install it yourself or set its command below.`,
+            )
           : installerNote === null
             ? null
             : m(installerNote);

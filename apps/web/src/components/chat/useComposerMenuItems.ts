@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, useGT, useMessages } from "gt-react";
 import {
@@ -315,7 +316,7 @@ export function useComposerMenuItems({
           type: "slash-command",
           command: "wrapped",
           label: "/wrapped",
-          description: messages(WRAPPED_COMMAND_DESCRIPTION),
+          description: rebrandTextToLunaCode(messages(WRAPPED_COMMAND_DESCRIPTION)),
         },
         ...(secretAvailable
           ? ([

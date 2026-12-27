@@ -93,7 +93,7 @@ export function buildShareCard(
   const nameSize = capH / CAP_HEIGHT;
   const nameBase = edge + (band - capH) / 2 - 7 + capH;
   const markScale = capH / T3_MARK.h;
-  const codeX = edge + 8 + T3_MARK.w * markScale + capH * 0.3;
+  const codeX = edge + 8 + T3_MARK.w * markScale + capH * 0.16;
   o.push({
     k: "mark",
     mark: T3_MARK,

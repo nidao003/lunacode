@@ -1,3 +1,4 @@
+import { rebrandTextToLunaCode } from "@t3tools/client-runtime/lunacode/brand-display";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, usePreventRemove, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -484,7 +485,9 @@ function ProviderDetail(props: {
             title={gt`Runtime`}
             footer={
               (row.driver === "grok" ? provider?.unavailableReason : undefined) ??
-              gt`This provider uses ${{ driver: String(row.driver) }}, which this version of T3 Code doesn't include. Its settings are kept.`
+              rebrandTextToLunaCode(
+                gt`This provider uses ${{ driver: String(row.driver) }}, which this version of T3 Code doesn't include. Its settings are kept.`,
+              )
             }
           >
             <ListRowLayout label={gt`Driver`} detail={String(row.driver)} />

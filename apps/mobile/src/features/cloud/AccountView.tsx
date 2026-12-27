@@ -1,3 +1,4 @@
+import { LUNACODE_CONNECT_NAME } from "@t3tools/client-runtime/lunacode/brand-display";
 import { useAuth } from "@clerk/expo";
 import {
   AuthView,
@@ -14,7 +15,7 @@ import { T3ConnectProfilePage } from "./T3ConnectProfilePage";
 const USER_PROFILE_CUSTOM_PAGES = [
   {
     path: "t3-connect",
-    label: "T3 Connect",
+    label: LUNACODE_CONNECT_NAME,
     icon: "globe",
     content: <T3ConnectProfilePage />,
   },
