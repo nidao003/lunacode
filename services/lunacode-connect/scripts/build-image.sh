@@ -109,7 +109,11 @@ if [[ "$SKIP_WEB" != "true" ]]; then
   echo "[1/4] Building @t3tools/web SPA bundle..."
   (
     cd "${REPO_ROOT}/apps/web"
-    vp run build
+    if [[ "$MODE" == "push" && -z "${LUNACODE_IGNORE_ENV_LOCAL+x}" ]]; then
+      LUNACODE_IGNORE_ENV_LOCAL=1 vp run build
+    else
+      vp run build
+    fi
   )
 fi
 

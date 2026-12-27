@@ -412,6 +412,11 @@ export async function handleRelayRoute(input: {
     return true;
   }
 
+  if (method === "GET" && path === "/v1/cloud-mint-keys") {
+    sendJson(res, 200, { manifests: [] });
+    return true;
+  }
+
   if (method === "GET" && path === "/.well-known/oauth-authorization-server") {
     sendJson(res, 200, {
       issuer,
@@ -1296,7 +1301,7 @@ export async function handleRelayRoute(input: {
   }
 
   const envPrefMatch =
-    /^\/v1\/environments\/([^/]+)\/(link-preferences|live-activity-preference|hooks\/wake)$/u.exec(
+    /^\/v1\/environments\/([^/]+)\/(link-preferences|live-activity-preference|hooks\/wake|mint-key-readiness)$/u.exec(
       path,
     );
   if (method === "POST" && envPrefMatch) {
@@ -1337,6 +1342,10 @@ export async function handleRelayRoute(input: {
         payload.liveActivitiesEnabled === true,
       );
       sendJson(res, 200, { ok });
+      return true;
+    }
+    if (action === "mint-key-readiness") {
+      sendJson(res, 200, { manifests: [] });
       return true;
     }
     if (!owner.permissions.webhooks) {

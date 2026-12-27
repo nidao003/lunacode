@@ -35,7 +35,8 @@ export function loadRepoEnv({
   readonly repoRoot?: string;
 } = {}): Record<string, string | undefined> {
   const rootEnv = readEnvFile(NodePath.join(repoRoot, ".env"));
-  const localEnv = readEnvFile(NodePath.join(repoRoot, ".env.local"));
+  const ignoreLocalEnv = baseEnv.LUNACODE_IGNORE_ENV_LOCAL?.trim() === "1";
+  const localEnv = ignoreLocalEnv ? {} : readEnvFile(NodePath.join(repoRoot, ".env.local"));
   const config = resolvePublicConfig(baseEnv, localEnv, rootEnv);
 
   return {

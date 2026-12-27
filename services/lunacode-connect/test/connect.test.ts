@@ -11,6 +11,7 @@ import * as NodeTest from "node:test";
 
 import { loadConnectConfig } from "../src/config.ts";
 import {
+  computeOkpJwkThumbprint,
   hashPassword,
   nowEpochSeconds,
   sha256Base64Url,
@@ -355,6 +356,12 @@ NodeTest.describe("lunacode-connect backend integration", () => {
             expectedAudience: `t3-env:${environmentId}`,
           });
           NodeAssert.equal(verified.ok, true);
+          const expectedKid = computeOkpJwkThumbprint(
+            NodeCrypto.createPublicKey(connectServer.mintKeys.publicKeyPem).export({
+              format: "jwk",
+            }) as { crv: string; kty: string; x: string },
+          );
+          NodeAssert.equal(verified.header.kid, expectedKid);
           const responseProof = signEdDsaJwt({
             privateKeyPem: envPrivateKeyPem,
             typ: "t3-env-health+jwt",
@@ -391,6 +398,12 @@ NodeTest.describe("lunacode-connect backend integration", () => {
             expectedAudience: `t3-env:${environmentId}`,
           });
           NodeAssert.equal(verified.ok, true);
+          const expectedKid = computeOkpJwkThumbprint(
+            NodeCrypto.createPublicKey(connectServer.mintKeys.publicKeyPem).export({
+              format: "jwk",
+            }) as { crv: string; kty: string; x: string },
+          );
+          NodeAssert.equal(verified.header.kid, expectedKid);
           const cred = `session_cred_${NodeCrypto.randomBytes(8).toString("hex")}`;
           const responseProof = signEdDsaJwt({
             privateKeyPem: envPrivateKeyPem,
@@ -751,6 +764,46 @@ NodeTest.describe("lunacode-connect backend integration", () => {
       NodeAssert.equal(connectRes.status, 200);
       const connectJson = (await connectRes.json()) as { credential: string };
       NodeAssert.ok(connectJson.credential.startsWith("session_cred_"));
+
+      // Verify RFC 7638 JWK thumbprint kid and v0.1.18 mint-key endpoints
+      const mintPubJwk = NodeCrypto.createPublicKey(connectServer.mintKeys.publicKeyPem).export({
+        format: "jwk",
+      }) as { crv: string; kty: string; x: string };
+      const expectedMintKid = computeOkpJwkThumbprint(mintPubJwk);
+      NodeAssert.equal(expectedMintKid.length, 43);
+      NodeAssert.equal(connectServer.mintKeys.kid, expectedMintKid);
+      const jwksRes = await fetch(`${base}/.well-known/jwks.json`);
+      NodeAssert.equal(jwksRes.status, 200);
+      const jwksJson = (await jwksRes.json()) as { keys: Array<{ kid?: string }> };
+      NodeAssert.equal(jwksJson.keys[0]?.kid, expectedMintKid);
+
+      for (const mintKeysPath of ["/v1/cloud-mint-keys", "/v1/cloud-mint-keys?after=0"]) {
+        const keysRes = await fetch(`${base}${mintKeysPath}`);
+        NodeAssert.equal(keysRes.status, 200);
+        NodeAssert.deepEqual(await keysRes.json(), { manifests: [] });
+      }
+      const unauthReadinessRes = await fetch(
+        `${base}/v1/environments/${environmentId}/mint-key-readiness`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ generation: 1, keys: ["k1", "k2"] }),
+        },
+      );
+      NodeAssert.equal(unauthReadinessRes.status, 401);
+      const readinessRes = await fetch(
+        `${base}/v1/environments/${environmentId}/mint-key-readiness`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${linked.environmentCredential}`,
+          },
+          body: JSON.stringify({ generation: 1, keys: ["k1", "k2"] }),
+        },
+      );
+      NodeAssert.equal(readinessRes.status, 200);
+      NodeAssert.deepEqual(await readinessRes.json(), { manifests: [] });
 
       // External HTTP proxy routed by Host header -> tunnel host
       const tunnelHostname = new URL(linked.endpoint.httpBaseUrl).hostname;

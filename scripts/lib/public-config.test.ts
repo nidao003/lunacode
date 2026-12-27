@@ -98,6 +98,31 @@ describe("loadRepoEnv", () => {
     expect(resolved.VITE_LUNACODE_SELF_HOSTED_AUTH).toBeUndefined();
     expect(resolved.EXPO_PUBLIC_LUNACODE_SELF_HOSTED_AUTH).toBeUndefined();
   });
+
+  it("ignores .env.local when LUNACODE_IGNORE_ENV_LOCAL=1 while honoring explicit baseEnv", () => {
+    const repoRoot = makeTemporaryDirectory();
+    NodeFS.writeFileSync(
+      NodePath.join(repoRoot, ".env.local"),
+      "LUNACODE_CONNECT_URL=https://private.example.test:8443\n",
+    );
+
+    const ignored = loadRepoEnv({ baseEnv: { LUNACODE_IGNORE_ENV_LOCAL: "1" }, repoRoot });
+    expect(ignored.LUNACODE_CONNECT_URL).toBeUndefined();
+    expect(ignored.VITE_LUNACODE_AUTH_URL).toBeUndefined();
+    expect(ignored.VITE_T3CODE_RELAY_URL).toBeUndefined();
+    expect(ignored.LUNACODE_SELF_HOSTED_AUTH).toBe("1");
+
+    const explicit = loadRepoEnv({
+      baseEnv: {
+        LUNACODE_IGNORE_ENV_LOCAL: "1",
+        LUNACODE_CONNECT_URL: "https://explicit.example.test",
+      },
+      repoRoot,
+    });
+    expect(explicit.LUNACODE_CONNECT_URL).toBe("https://explicit.example.test");
+    expect(explicit.VITE_LUNACODE_AUTH_URL).toBe("https://explicit.example.test");
+    expect(explicit.VITE_T3CODE_RELAY_URL).toBe("https://explicit.example.test");
+  });
 });
 
 function makeTemporaryDirectory() {

@@ -95,6 +95,19 @@ export function verifyPassword(password: string, storedHash: string): Promise<bo
   });
 }
 
+export function computeOkpJwkThumbprint(jwk: {
+  readonly crv: string;
+  readonly kty: string;
+  readonly x: string;
+}): string {
+  const canonical = JSON.stringify({
+    crv: jwk.crv,
+    kty: jwk.kty,
+    x: jwk.x,
+  });
+  return sha256Base64Url(canonical);
+}
+
 export function loadOrCreateMintKeys(input: {
   readonly keyFilePath: string;
   readonly configuredPrivateKeyPem?: string;
@@ -133,7 +146,10 @@ export function loadOrCreateMintKeys(input: {
 
   const pubKeyObj = NodeCrypto.createPublicKey(publicKeyPem);
   const jwk = pubKeyObj.export({ format: "jwk" }) as Record<string, unknown>;
-  const kid = sha256Base64Url(publicKeyPem).slice(0, 16);
+  const kid =
+    typeof jwk.crv === "string" && typeof jwk.kty === "string" && typeof jwk.x === "string"
+      ? computeOkpJwkThumbprint({ crv: jwk.crv, kty: jwk.kty, x: jwk.x })
+      : sha256Base64Url(publicKeyPem).slice(0, 16);
 
   return {
     kid,
