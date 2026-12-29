@@ -221,6 +221,7 @@ import {
 } from "../../provider/Drivers/ClaudeExecutable.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import * as LunaTokenPolicyStore from "../../lunacode/tokenPolicyStore.ts";
+import { claudeEnvSourcesEndpointFingerprint } from "../../lunacode/claudeCustomEndpoint.ts";
 import {
   hasClaudeInChromeExtension,
   readClaudeInChromeDefaultEnabled,
@@ -3099,6 +3100,8 @@ export function makeClaudeQueryOptions(input: {
   readonly appendSystemPromptFileText?: string;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
+  /** True when the effective ANTHROPIC_BASE_URL points at a non-Anthropic endpoint. */
+  readonly customApiEndpoint?: boolean;
   /** Delegated subagents receive compact orchestration instructions instead of the full top-level bundle. */
   readonly subagent?: boolean;
   readonly defaultEffortOverride?: "off" | "medium" | undefined;
@@ -3134,6 +3137,7 @@ export function makeClaudeQueryOptions(input: {
     launchArgAppendSystemPrompt,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
   const requestThinkingSummaries =
+    input.customApiEndpoint !== true &&
     compiledSelection.settings.alwaysThinkingEnabled !== false &&
     extraArgs["thinking-display"] !== "omitted";
   if (requestThinkingSummaries && extraArgs["thinking-display"] === undefined) {
@@ -6590,6 +6594,7 @@ interface ClaudeLiveQueryContext {
   /** Leaves out what may change without ending background work: folders and renewed tokens. */
   readonly backgroundWorkPolicyKey: string;
   readonly mcpToolsFingerprint: string | undefined;
+  readonly endpointSettingsFingerprint?: string | undefined;
   selection: CompiledClaudeModelSelection;
   // A model change made during a turn; applied when the turn settles, before a wake can start.
   pendingSelection: CompiledClaudeModelSelection | undefined;
@@ -7340,10 +7345,13 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
   ) {
     const policy = yield* readLunaTokenPolicy;
     const launchValue = launchArgSettings?.env?.ENABLE_TOOL_SEARCH;
-    const { readEnv, envSources } = yield* readSettingsSnapshot(cwd, launchArgSettings);
+    const { contents, readEnv, envSources } = yield* readSettingsSnapshot(cwd, launchArgSettings);
+    const customApiEndpoint =
+      customClaudeApiEndpointHost(readEnv("ANTHROPIC_BASE_URL")) !== undefined;
+    const endpointSettingsFingerprint = claudeEnvSourcesEndpointFingerprint(envSources, contents);
     const toolSearchOverride =
-      policy?.claudeForceToolSearch === false
-        ? launchValue === "true"
+      policy?.claudeForceToolSearch === false || customApiEndpoint
+        ? launchValue === "true" || (!launchValue && readEnv("ENABLE_TOOL_SEARCH") === "true")
           ? "true"
           : undefined
         : typeof launchValue === "string"
@@ -7352,6 +7360,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
     return {
       toolSearchOverride,
       allowMcpRetry: !envSources.some(hasMcpWait),
+      customApiEndpoint,
+      endpointSettingsFingerprint,
     };
   });
   // Claude Code connects Chrome in SDK sessions only when asked at startup. With browser access on
@@ -16917,6 +16927,30 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !hasClaudeQueryEnded(existing);
+          if (
+            !turnInput.resume &&
+            !replaceIdleProcess &&
+            existing !== null &&
+            existing.nativeThreadId === nativeThreadId &&
+            existing.queryPolicyKey === queryPolicyKey &&
+            !hasClaudeQueryEnded(existing) &&
+            existing.endpointSettingsFingerprint !== undefined &&
+            resumeSessionAt === undefined &&
+            !(yield* liveProcessRunsBackgroundWork(existing)) &&
+            openAppToolCalls.size === 0 &&
+            !(yield* existing.query.hasListeningServer)
+          ) {
+            const { contents, envSources } = yield* readSettingsSnapshot(
+              turnInput.runtimePolicy.cwd,
+              existing.launchArgSettings,
+            );
+            if (
+              claudeEnvSourcesEndpointFingerprint(envSources, contents) !==
+              existing.endpointSettingsFingerprint
+            ) {
+              replaceIdleProcess = true;
+            }
+          }
           const readLaunchSettings = readClaudeLaunchArgSettings({
             settings: adapterOptions.settings,
             cwd: turnInput.runtimePolicy.cwd,
@@ -17052,7 +17086,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ],
               { concurrency: "unbounded" },
             );
-          const { toolSearchOverride, allowMcpRetry } = startupEnvSettings;
+          const {
+            toolSearchOverride,
+            allowMcpRetry,
+            customApiEndpoint,
+            endpointSettingsFingerprint,
+          } = startupEnvSettings;
           const closingExisting =
             existing !== null && (yield* Ref.get(queryContext)) === existing ? existing : null;
           const closedExistingNativeThreadId =
@@ -17158,6 +17197,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             supportedDialogKinds: ["resume_return"],
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
+            customApiEndpoint,
             claudeInChrome,
           });
           if (shouldResume) {
@@ -17258,6 +17298,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             queryPolicyKey: openedQueryPolicyKey,
             backgroundWorkPolicyKey,
             mcpToolsFingerprint: mcpSession?.tools?.fingerprint,
+            endpointSettingsFingerprint,
             selection: compiledSelection,
             pendingSelection: undefined,
             program,

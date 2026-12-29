@@ -584,7 +584,7 @@ export function resolveClaudeCatalogEffort(
   });
   const descriptor = descriptors.find((candidate) => candidate.id === "effort");
   const value = getProviderOptionCurrentValue(descriptor);
-  return typeof value === "string" ? value : undefined;
+  return typeof value === "string" && value !== "default" ? value : undefined;
 }
 
 export function normalizeClaudeCatalogEffort(
@@ -592,7 +592,7 @@ export function normalizeClaudeCatalogEffort(
   effort: string | null | undefined,
   model: string | null | undefined,
 ): string | undefined {
-  if (!effort) return undefined;
+  if (!effort || effort === "default") return undefined;
   const effortMap = resolveClaudeCatalogModel(catalog, model)?.runtime.effortMap;
   if (!effortMap || !Object.prototype.hasOwnProperty.call(effortMap, effort)) return effort;
   return effortMap[effort] ?? undefined;

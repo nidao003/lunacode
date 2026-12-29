@@ -49,9 +49,12 @@ import {
   resolveClaudeModelCatalog,
   scopeClaudeUpgradeMessageToChannel,
 } from "../ClaudeModelCatalog.ts";
+import { readClaudeConfigFingerprint } from "../../lunacode/claudeCustomEndpoint.ts";
+import { customClaudeApiEndpointHost } from "./ClaudeSkills.ts";
 import {
   makeClaudeCodeModelRoutes,
   resolveClaudeModelSettingsKey,
+  resolveEffectiveClaudeSettings,
 } from "../ClaudeCodeModelRoutes.ts";
 import {
   defaultProviderContinuationIdentity,
@@ -183,18 +186,19 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const customHome =
       effectiveConfig.homePath.trim().length > 0 ||
       processEnv.CLAUDE_CONFIG_DIR !== (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
+    const settingSources = customHome
+      ? (["project", "local"] as const)
+      : (["user", "project", "local"] as const);
     // Only a successful probe records routes, so a failed one never sends turns back to slugs
     // the backend rejects.
     const modelRoutes = yield* makeClaudeCodeModelRoutes(
       (cwd) =>
-        resolveClaudeModelSettingsKey(
-          customHome ? ["project", "local"] : ["user", "project", "local"],
-          cwd,
-        ).pipe(
+        resolveClaudeModelSettingsKey(settingSources, cwd).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
         ),
       stateDir,
+      (cwd) => resolveEffectiveClaudeSettings(settingSources, cwd),
     );
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
@@ -241,45 +245,68 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         allowed ? ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath) : Effect.undefined,
       ),
     );
-    // Per-instance capabilities cache: keyed on binary + resolved HOME so
-    // account-specific probes never share auth metadata across instances.
-    // A transient miss may reuse the last account once, but its usage windows keep their age.
-    const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
+    // Per-instance capabilities cache: keyed on binary + resolved HOME + config fingerprint so
+    // account-specific probes and cc-switch edits never reuse stale metadata across switches.
+    // A transient miss may reuse the last account once for the same fingerprint, keeping usage age.
+    const readConfigFingerprint = readClaudeConfigFingerprint(
+      fileSystem,
+      path,
+      configDir,
+      processEnv,
+    );
+    const lastProbedFingerprint = yield* Ref.make<string | undefined>(undefined);
+    const lastGoodCapabilities = yield* Ref.make<
+      { readonly fingerprint: string; readonly capabilities: ClaudeCapabilitiesProbe } | undefined
+    >(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-          Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
-            _tag: "fresh" as const,
-            capabilities:
-              workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
-          })),
-          Effect.tap(({ capabilities }) =>
-            Ref.set(lastGoodCapabilities, capabilities).pipe(
-              Effect.andThen(modelRoutes.record(capabilities.models ?? [])),
-            ),
-          ),
-          Effect.ensuring(modelRoutes.settle),
-          Effect.catch((error) =>
-            Ref.getAndSet(lastGoodCapabilities, undefined).pipe(
-              Effect.flatMap((capabilities) =>
-                capabilities === undefined
-                  ? Effect.fail(error)
-                  : readOrganizationId.pipe(
-                      Effect.flatMap((workspaceId) =>
-                        workspaceId === capabilities.workspaceId
-                          ? Effect.succeed({
-                              _tag: "fallback" as const,
-                              capabilities: withoutUsage(capabilities),
-                            })
-                          : Effect.fail(error),
+        Effect.gen(function* () {
+          const fingerprint = yield* readConfigFingerprint;
+          return yield* probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
+            Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
+              _tag: "fresh" as const,
+              capabilities:
+                workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
+            })),
+            Effect.tap(({ capabilities }) => {
+              const baseUrl =
+                capabilities.settingsBaseUrl ??
+                capabilities.settingsModelEnv?.ANTHROPIC_BASE_URL ??
+                processEnv.ANTHROPIC_BASE_URL;
+              return Ref.set(lastProbedFingerprint, fingerprint).pipe(
+                Effect.andThen(Ref.set(lastGoodCapabilities, { fingerprint, capabilities })),
+                Effect.andThen(
+                  modelRoutes.record(capabilities.models ?? [], {
+                    customApiEndpoint: customClaudeApiEndpointHost(baseUrl) !== undefined,
+                    settingsEnv: capabilities.settingsModelEnv,
+                    settingsModel: capabilities.settingsModel,
+                  }),
+                ),
+              );
+            }),
+            Effect.ensuring(modelRoutes.settle),
+            Effect.catch((error) =>
+              Ref.getAndSet(lastGoodCapabilities, undefined).pipe(
+                Effect.flatMap((previous) =>
+                  previous === undefined || previous.fingerprint !== fingerprint
+                    ? Effect.fail(error)
+                    : readOrganizationId.pipe(
+                        Effect.flatMap((workspaceId) =>
+                          workspaceId === previous.capabilities.workspaceId
+                            ? Effect.succeed({
+                                _tag: "fallback" as const,
+                                capabilities: withoutUsage(previous.capabilities),
+                              })
+                            : Effect.fail(error),
+                        ),
                       ),
-                    ),
+                ),
               ),
             ),
-          ),
-          Effect.provideService(FileSystem.FileSystem, fileSystem),
-          Effect.provideService(Path.Path, path),
-        ),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          );
+        }),
       {
         capacity: 1,
         timeToLive: (exit) =>
@@ -297,9 +324,9 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       processEnv,
     );
     // A probe holds the organization ID only if access was allowed, so a changed answer probes again.
-    const resolveCapabilities = usageAccess.pipe(
-      Effect.flatMap((allowed) =>
-        Cache.get(capabilitiesProbeCache, `${capabilitiesCacheKey}\0${allowed}`),
+    const resolveCapabilities = Effect.all([usageAccess, readConfigFingerprint]).pipe(
+      Effect.flatMap(([allowed, fingerprint]) =>
+        Cache.get(capabilitiesProbeCache, `${capabilitiesCacheKey}\0${allowed}\0${fingerprint}`),
       ),
       Effect.map((result) => result.capabilities),
     );
@@ -453,6 +480,32 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     );
     readCurrentSnapshot = snapshot.getSnapshot;
 
+    const syncExternalConfig = Effect.gen(function* () {
+      if (!effectiveConfig.enabled) return;
+      const [currentFingerprint, previousFingerprint] = yield* Effect.all([
+        readConfigFingerprint,
+        Ref.get(lastProbedFingerprint),
+      ]);
+      if (previousFingerprint === undefined || currentFingerprint === previousFingerprint) return;
+      yield* Ref.set(lastGoodCapabilities, undefined);
+      yield* Cache.invalidateAll(capabilitiesProbeCache);
+      yield* snapshot.refresh;
+    }).pipe(Effect.ignore);
+
+    if (effectiveConfig.enabled) {
+      const watchedFiles = new Set(["settings.json", "settings.local.json", ".credentials.json"]);
+      yield* fileSystem.watch(configDir).pipe(
+        Stream.filter((event) => {
+          const name = path.basename(event.path);
+          return event.path === "" || event.path === configDir || watchedFiles.has(name);
+        }),
+        Stream.debounce("350 millis"),
+        Stream.runForEach(() => syncExternalConfig),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
+    }
+
     const auth = yield* makeClaudeAuth({
       instanceId,
       credentialKey: continuationGroupKey,
@@ -544,6 +597,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       accentColor,
       enabled,
       snapshot,
+      syncExternalConfig,
       invalidateCaches: Cache.invalidateAll(capabilitiesProbeCache),
       workspaceRescans: Stream.fromQueue(workspaceRescans),
       // Unreadable settings report no limit; the thread's own notice covers a refused mode.

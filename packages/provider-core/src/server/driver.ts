@@ -71,6 +71,7 @@ export interface ProviderInstance {
    */
   readonly workspaceRescans?: Stream.Stream<string>;
   readonly refreshModels?: () => Effect.Effect<void, ProviderDriverError>;
+  readonly syncExternalConfig?: Effect.Effect<void>;
   readonly invalidateCaches?: Effect.Effect<void>;
   /** Stops idle processes T3 keeps running from the binary an update is about to replace. */
   readonly beforeUpdate?: Effect.Effect<void>;

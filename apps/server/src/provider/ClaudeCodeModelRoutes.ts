@@ -9,6 +9,12 @@ import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
+import {
+  applyClaudeRemappedModelRoutes,
+  extractClaudeModelEnv,
+  resolveClaudeRemappedModels,
+} from "../lunacode/claudeCustomEndpoint.ts";
+import { customClaudeApiEndpointHost } from "./Drivers/ClaudeSkills.ts";
 import { claudeLocalSettingsDirectory } from "./Drivers/ClaudeHome.ts";
 import { type ClaudeModelCatalog, withClaudeCodeModelRoutes } from "./ClaudeModelCatalog.ts";
 
@@ -75,7 +81,64 @@ export const resolveClaudeModelSettingsKey = Effect.fn("resolveClaudeModelSettin
   );
 });
 
-type ReportedModel = Pick<ClaudeModelInfo, "value" | "resolvedModel">;
+type ReportedModel = Pick<ClaudeModelInfo, "value" | "resolvedModel"> &
+  Partial<
+    Pick<
+      ClaudeModelInfo,
+      "displayName" | "description" | "supportsEffort" | "supportedEffortLevels"
+    >
+  >;
+
+export interface ClaudeCodeModelRouteContext {
+  readonly customApiEndpoint?: boolean | undefined;
+  readonly settingsEnv?: Readonly<Record<string, string>> | undefined;
+  readonly settingsModel?: string | undefined;
+}
+
+export const resolveEffectiveClaudeSettings = Effect.fnUntraced(function* (
+  settingSources: ReadonlyArray<SettingSource>,
+  cwd: string | null,
+) {
+  const sdk = yield* loadProviderModule(() => import("@anthropic-ai/claude-agent-sdk")).pipe(
+    Effect.orElseSucceed(() => undefined),
+  );
+  if (!sdk) return undefined;
+  return yield* Effect.tryPromise({
+    try: () =>
+      sdk.resolveSettings({
+        ...(cwd === null ? {} : { cwd }),
+        settingSources: [...settingSources],
+      }),
+    catch: (cause) => new ClaudeModelSettingsReadError({ cause }),
+  }).pipe(
+    Effect.map(({ effective }) => effective),
+    Effect.orElseSucceed(() => undefined),
+  );
+});
+
+function routeFromSettings(
+  base: ClaudeModelCatalog,
+  effective: ClaudeSdkSettings | undefined,
+): ClaudeModelCatalog {
+  if (!effective) return base;
+  const settingsEnv = extractClaudeModelEnv(effective.env);
+  const customApiEndpoint =
+    customClaudeApiEndpointHost(settingsEnv.ANTHROPIC_BASE_URL) !== undefined;
+  const settingsModel =
+    typeof effective.model === "string" && effective.model.trim().length > 0
+      ? effective.model.trim()
+      : undefined;
+  return applyClaudeRemappedModelRoutes(
+    base,
+    resolveClaudeRemappedModels({
+      catalog: base,
+      reported: undefined,
+      customApiEndpoint,
+      settingsEnv,
+      settingsModel,
+    }),
+  );
+}
 
 /**
  * Claude Code's reported model ids, applied to a turn only where its cwd resolves model settings
@@ -84,17 +147,20 @@ type ReportedModel = Pick<ClaudeModelInfo, "value" | "resolvedModel">;
 export const makeClaudeCodeModelRoutes = Effect.fn("makeClaudeCodeModelRoutes")(function* (
   settingsKey: (cwd: string | null) => Effect.Effect<string | undefined>,
   probeCwd: string,
+  resolveSettings?: (cwd: string | null) => Effect.Effect<ClaudeSdkSettings | undefined>,
 ) {
   const firstProbeSettled = yield* Deferred.make<void>();
   const reported = yield* Ref.make<{
     readonly models: ReadonlyArray<ReportedModel>;
+    readonly context: ClaudeCodeModelRouteContext | undefined;
     readonly settingsKey: string | undefined;
-  }>({ models: [], settingsKey: undefined });
+  }>({ models: [], context: undefined, settingsKey: undefined });
   return {
     record: Effect.fn("ClaudeCodeModelRoutes.record")(function* (
       models: ReadonlyArray<ReportedModel>,
+      context?: ClaudeCodeModelRouteContext,
     ) {
-      yield* Ref.set(reported, { models, settingsKey: yield* settingsKey(probeCwd) });
+      yield* Ref.set(reported, { models, context, settingsKey: yield* settingsKey(probeCwd) });
     }),
     settle: Deferred.succeed(firstProbeSettled, undefined).pipe(Effect.asVoid),
     route: Effect.fn("ClaudeCodeModelRoutes.route")(function* (
@@ -109,12 +175,26 @@ export const makeClaudeCodeModelRoutes = Effect.fn("makeClaudeCodeModelRoutes")(
         Effect.andThen(Deferred.succeed(firstProbeSettled, undefined)),
       );
       if (claudeModelSettingsKey(launchSettings ?? {}) !== NO_MODEL_SETTINGS_KEY) return base;
-      const { models, settingsKey: probeKey } = yield* Ref.get(reported);
-      const routed = withClaudeCodeModelRoutes(base, models);
+      const { models, context, settingsKey: probeKey } = yield* Ref.get(reported);
+      const routed = applyClaudeRemappedModelRoutes(
+        withClaudeCodeModelRoutes(base, models),
+        resolveClaudeRemappedModels({
+          catalog: base,
+          reported: models,
+          customApiEndpoint: context?.customApiEndpoint ?? false,
+          settingsEnv: context?.settingsEnv,
+          settingsModel: context?.settingsModel,
+        }),
+      );
       // Project settings can point an alias at another model, so routes hold only where the
       // cwd resolves the same model settings as the probe's.
-      if (routed === base || probeKey === undefined) return base;
-      return (yield* settingsKey(cwd)) === probeKey ? routed : base;
+      if (routed === base || probeKey === undefined) {
+        return routed === base && resolveSettings
+          ? routeFromSettings(base, yield* resolveSettings(cwd))
+          : base;
+      }
+      if ((yield* settingsKey(cwd)) === probeKey) return routed;
+      return resolveSettings ? routeFromSettings(base, yield* resolveSettings(cwd)) : base;
     }),
   };
 });

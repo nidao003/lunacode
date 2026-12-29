@@ -58,11 +58,16 @@ import {
   resolveClaudeHomePath,
 } from "./Drivers/ClaudeHome.ts";
 import {
+  extractClaudeModelEnv,
+  resolveClaudeRemappedModels,
+} from "../lunacode/claudeCustomEndpoint.ts";
+import {
   claudeLaunchArgParseOptions,
   customClaudeApiEndpointHost,
   discoverClaudeSkills,
   readClaudeLaunchArgSettings,
   readClaudeSettingsEnv,
+  readClaudeUserSettings,
   SkillOverrides,
 } from "./Drivers/ClaudeSkills.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
@@ -418,7 +423,28 @@ export type ClaudeCapabilitiesProbe = {
   readonly effortCapSources?: ReadonlyArray<ClaudeEffortCapSource>;
   /** `ANTHROPIC_BASE_URL` in Claude Code's merged settings (or the launch --settings one when unavailable), so launch and managed settings rank as the CLI ranks them. */
   readonly settingsBaseUrl?: string;
+  /** Top-level `model` in Claude Code's merged settings. */
+  readonly settingsModel?: string;
+  /** Non-secret model/endpoint env keys from Claude Code's merged settings. */
+  readonly settingsModelEnv?: Readonly<Record<string, string>>;
 };
+
+function claudeEffectiveModel(settings: { readonly effective?: unknown } | undefined) {
+  const model =
+    settings?.effective && typeof settings.effective === "object" && "model" in settings.effective
+      ? settings.effective.model
+      : undefined;
+  return typeof model === "string" && model.trim().length > 0 ? model.trim() : undefined;
+}
+
+function claudeEffectiveModelEnv(settings: { readonly effective?: unknown } | undefined) {
+  const env =
+    settings?.effective && typeof settings.effective === "object" && "env" in settings.effective
+      ? settings.effective.env
+      : undefined;
+  const extracted = extractClaudeModelEnv(env);
+  return Object.keys(extracted).length > 0 ? extracted : undefined;
+}
 
 function claudeEffectiveBaseUrl(settings: { readonly effective?: unknown } | undefined) {
   const env =
@@ -802,6 +828,8 @@ const probeClaudeCapabilities = (
         const effortCapSources = parseClaudeEffortCapSources(settings);
         // Without the CLI's merged settings, the launch endpoint still outranks user files and env.
         const settingsBaseUrl = settings ? claudeEffectiveBaseUrl(settings) : launchBaseUrl;
+        const settingsModel = settings ? claudeEffectiveModel(settings) : undefined;
+        const settingsModelEnv = settings ? claudeEffectiveModelEnv(settings) : undefined;
         const account = init.account as
           | {
               readonly email?: string;
@@ -824,6 +852,8 @@ const probeClaudeCapabilities = (
           ...(usage ? { usage, usageCheckedAt } : {}),
           ...(effortCapSources ? { effortCapSources } : {}),
           ...(settingsBaseUrl === undefined ? {} : { settingsBaseUrl }),
+          ...(settingsModel === undefined ? {} : { settingsModel }),
+          ...(settingsModelEnv === undefined ? {} : { settingsModelEnv }),
         } satisfies ClaudeCapabilitiesProbe;
       }).pipe(
         Effect.tap(() =>
@@ -1046,25 +1076,25 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
-  const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
-    modelCatalog,
-    claudeSettings.customModels,
-    capabilities?.models,
-  );
-  const models = capClaudeCatalogEffort(
-    modelCatalog,
-    claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
-      claudeSettings.customModels,
-    ),
-    capabilities?.effortCapSources ?? [],
-  );
   // Skills are scanned per project when a composer asks (probeClaudeWorkspaceSnapshot), not at startup.
   const skills: ServerProvider["skills"] = [];
   const slashCommands = [COMPACT_SLASH_COMMAND, ...(capabilities?.slashCommands ?? [])];
   const dedupedSlashCommands = dedupeSlashCommands(slashCommands);
 
   if (!capabilities) {
+    const { models: reportedModels } = claudeReportedModels(
+      modelCatalog,
+      claudeSettings.customModels,
+      undefined,
+    );
+    const models = capClaudeCatalogEffort(
+      modelCatalog,
+      claudeProviderModels(
+        [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+        claudeSettings.customModels,
+      ),
+      [],
+    );
     return buildServerProvider({
       presentation: CLAUDE_PRESENTATION,
       enabled: claudeSettings.enabled,
@@ -1094,6 +1124,40 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     resolvedEnvironment.ANTHROPIC_BASE_URL;
   const customApiEndpoint = customClaudeApiEndpointHost(baseUrl) !== undefined;
   const endpoint = customApiEndpoint ? URL.parse(baseUrl?.trim() ?? "")?.origin : undefined;
+  const userSettingsFallback =
+    capabilities.settingsModelEnv === undefined || capabilities.settingsModel === undefined
+      ? yield* readClaudeUserSettings(claudeSettings, cwd, resolvedEnvironment)
+      : undefined;
+  const effectiveModelEnv = {
+    ...extractClaudeModelEnv(resolvedEnvironment),
+    ...extractClaudeModelEnv(userSettingsFallback?.env),
+    ...capabilities.settingsModelEnv,
+  };
+  const effectiveModelSetting =
+    capabilities.settingsModel ??
+    (typeof userSettingsFallback?.model === "string" && userSettingsFallback.model.trim().length > 0
+      ? userSettingsFallback.model.trim()
+      : undefined);
+  const remappedModels = resolveClaudeRemappedModels({
+    catalog: modelCatalog,
+    reported: capabilities.models,
+    customApiEndpoint,
+    settingsEnv: effectiveModelEnv,
+    settingsModel: effectiveModelSetting,
+  });
+  const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
+    modelCatalog,
+    claudeSettings.customModels,
+    capabilities.models,
+  );
+  const builtInModels = remappedModels.active
+    ? remappedModels.entries.map((entry) => entry.model)
+    : [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels];
+  const models = capClaudeCatalogEffort(
+    modelCatalog,
+    claudeProviderModels(builtInModels, claudeSettings.customModels),
+    capabilities.effortCapSources ?? [],
+  );
   if (!customApiEndpoint && claudeAuthStatus(capabilities) === "unauthenticated") {
     const path = yield* Path.Path;
     const configDir = (yield* makeClaudeEnvironment(claudeSettings, resolvedEnvironment))
@@ -1177,8 +1241,8 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   });
   // Claude Code lists gateway models only while its one gateway cache holds this base URL, and
   // then all of them, including those already configured as custom models. First-party
-  // Anthropic has no gateway cache, so its list is complete.
-  return customApiEndpoint && !hasNonCatalogModels
+  // Anthropic has no gateway cache, and remapped family configs are complete as configured.
+  return customApiEndpoint && !remappedModels.active && !hasNonCatalogModels
     ? { ...provider, modelsIncomplete: true }
     : provider;
 }, Effect.scoped);

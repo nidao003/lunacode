@@ -47,9 +47,13 @@ export function compileClaudeModelSelection(
   const effortDescriptor = descriptors.find(
     (descriptor) => descriptor.type === "select" && descriptor.id === "effort",
   );
+  const effortDefaultsToOmit =
+    effortDescriptor?.type === "select" &&
+    effortDescriptor.options.some((candidate) => candidate.id === "default" && candidate.isDefault);
   const effectiveRawEffort =
     rawEffort ??
     (options?.defaultEffortOverride === "medium" &&
+    !effortDefaultsToOmit &&
     effortDescriptor?.type === "select" &&
     effortDescriptor.options.some((candidate) => candidate.id === "medium")
       ? "medium"
@@ -72,9 +76,11 @@ export function compileClaudeModelSelection(
   };
   const apiModelId = resolveClaudeCatalogApiModelId(catalog, selection);
   const promptEffort = resolvePromptInjectedEffort(capabilities, effectiveRawEffort) ?? undefined;
-  // An alias the catalog routes a built-in model to is Claude Code's own and is not pinned.
+  // An alias the catalog routes a built-in or remapped model to is Claude Code's own and is not pinned.
+  const catalogEntry = resolveClaudeCatalogModel(catalog, selection.model);
   const pinnedAlias =
     CLAUDE_CODE_MODEL_ALIASES.has(apiModelId) &&
+    catalogEntry?.apiModel !== apiModelId &&
     resolveClaudeModelSlug(catalog, selection.model) === apiModelId
       ? apiModelId
       : undefined;

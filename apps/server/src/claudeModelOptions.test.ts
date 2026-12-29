@@ -89,4 +89,54 @@ describe("compileClaudeModelSelection", () => {
       expect(unconfigured.settings).toEqual({});
     },
   );
+
+  it("omits effort when a catalog model defaults to default even with defaultEffortOverride medium", () => {
+    const remappedCatalog = {
+      models: [
+        {
+          model: {
+            slug: "k3.1-pro",
+            name: "k3.1-pro",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                {
+                  id: "effort",
+                  label: "Reasoning",
+                  type: "select" as const,
+                  options: [
+                    { id: "default", label: "Default", isDefault: true },
+                    { id: "medium", label: "Medium" },
+                    { id: "high", label: "High" },
+                  ],
+                },
+              ],
+            },
+          },
+          runtime: {},
+          compatibility: {},
+          apiModel: "fable",
+        },
+      ],
+    };
+    expect(
+      compileClaudeModelSelection(selection("k3.1-pro", []), remappedCatalog, {
+        defaultEffortOverride: "medium",
+      }),
+    ).toMatchObject({ apiModelId: "fable", effort: undefined, pinnedAlias: undefined });
+    expect(
+      compileClaudeModelSelection(
+        selection("k3.1-pro", [{ id: "effort", value: "default" }]),
+        remappedCatalog,
+        { defaultEffortOverride: "medium" },
+      ),
+    ).toMatchObject({ apiModelId: "fable", effort: undefined, pinnedAlias: undefined });
+    expect(
+      compileClaudeModelSelection(
+        selection("k3.1-pro", [{ id: "effort", value: "high" }]),
+        remappedCatalog,
+        { defaultEffortOverride: "medium" },
+      ),
+    ).toMatchObject({ apiModelId: "fable", effort: "high", pinnedAlias: undefined });
+  });
 });

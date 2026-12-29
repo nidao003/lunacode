@@ -1334,6 +1334,74 @@ it.layer(
       );
     });
 
+    it("drops stale Claude models when auth type or custom endpoint changes", () => {
+      const previousProvider = {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        status: "ready",
+        enabled: true,
+        installed: true,
+        auth: {
+          status: "authenticated",
+          type: "customEndpoint",
+          label: "Custom API endpoint",
+          endpoint: "https://api.minimaxi.com",
+        },
+        checkedAt: "2026-12-28T00:00:00.000Z",
+        version: "2.1.356",
+        models: [
+          { slug: "MiniMax-M4", name: "MiniMax-M4", isCustom: false, capabilities: null },
+          {
+            slug: "MiniMax-M3.1-Flash",
+            name: "MiniMax-M3.1-Flash",
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      } as const satisfies ServerProvider;
+
+      const switchedEndpoint = {
+        ...previousProvider,
+        checkedAt: "2026-12-29T00:00:00.000Z",
+        auth: {
+          status: "authenticated",
+          type: "customEndpoint",
+          label: "Custom API endpoint",
+          endpoint: "http://127.0.0.1:15721",
+        },
+        modelsIncomplete: true,
+        models: [{ slug: "k3.1-pro", name: "k3.1-pro", isCustom: false, capabilities: null }],
+      } satisfies ServerProvider;
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(previousProvider, switchedEndpoint).models.map(
+          (model) => model.slug,
+        ),
+        ["k3.1-pro"],
+      );
+
+      const restoredOfficial = {
+        ...previousProvider,
+        checkedAt: "2026-12-29T00:01:00.000Z",
+        auth: {
+          status: "authenticated",
+          type: "max",
+          label: "Claude Max Subscription",
+        },
+        modelsIncomplete: true,
+        models: [
+          { slug: "claude-opus-5-6", name: "Claude Opus 5.6", isCustom: false, capabilities: null },
+        ],
+      } satisfies ServerProvider;
+      assert.deepStrictEqual(
+        ProviderRegistry.mergeProviderSnapshot(previousProvider, restoredOfficial).models.map(
+          (model) => model.slug,
+        ),
+        ["claude-opus-5-6"],
+      );
+    });
+
     it("retains stale OpenCode models when a refresh fails or lists none", () => {
       const previousProvider = {
         instanceId: ProviderInstanceId.make("opencode"),

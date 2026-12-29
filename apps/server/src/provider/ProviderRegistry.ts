@@ -476,7 +476,16 @@ export const mergeProviderSnapshot = (
   }
   const savedAccount = carrySavedAntigravityAccount(previousProvider, nextProvider);
   const { message: _uncheckedMessage, ...nextWithoutMessage } = nextProvider;
-  const models = mergeProviderModels(nextProvider, previousProvider.models, nextProvider.models);
+  const claudeEndpointOrAuthChanged =
+    nextProvider.driver === ProviderDriverKind.make("claudeAgent") &&
+    nextProvider.status === "ready" &&
+    (previousProvider.auth.type !== nextProvider.auth.type ||
+      previousProvider.auth.endpoint !== nextProvider.auth.endpoint);
+  const models = mergeProviderModels(
+    nextProvider,
+    claudeEndpointOrAuthChanged ? [] : previousProvider.models,
+    nextProvider.models,
+  );
   // Folder catalogs were compared with the old machine catalog, so every folder rescans.
   const previousWorkspaceSnapshots = Equal.equals(models, previousProvider.models)
     ? previousProvider.workspaceSnapshots
@@ -1703,6 +1712,15 @@ export const layer = Layer.effect(
     });
 
     const refreshModelCatalog = Effect.fn("ProviderRegistry.refreshModelCatalog")(function* () {
+      const liveInstances = [...(yield* Ref.get(liveSubsRef)).values()];
+      yield* Effect.forEach(
+        liveInstances,
+        (instance) =>
+          instance.syncExternalConfig
+            ? instance.syncExternalConfig.pipe(Effect.ignore)
+            : Effect.void,
+        { concurrency: "unbounded", discard: true },
+      );
       const { updatedAt } = yield* manifestService.refreshOnDemand;
       // The first pass can be one that started before the fetch, so allow one more.
       for (let pass = 0; pass < 2; pass++) {

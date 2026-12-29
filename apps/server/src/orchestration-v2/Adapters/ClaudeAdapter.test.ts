@@ -825,6 +825,39 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("omits forced adaptive thinking summaries on custom API endpoints while keeping official defaults", () => {
+    const customOptions = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-custom-endpoint",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+      customApiEndpoint: true,
+    });
+    assert.isUndefined(customOptions.thinking);
+    assert.isUndefined(customOptions.extraArgs?.["thinking-display"]);
+    assert.isUndefined(
+      (customOptions.settings as { readonly showThinkingSummaries?: boolean } | undefined)
+        ?.showThinkingSummaries,
+    );
+
+    const officialOptions = ClaudeAdapter.makeClaudeQueryOptions({
+      modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      nativeThreadId: "native-official-endpoint",
+      resume: false,
+      cwd: "/workspace",
+      settings: AUTO_COMPACT_CLAUDE_SETTINGS,
+      customApiEndpoint: false,
+    });
+    assert.deepEqual(officialOptions.thinking, { type: "adaptive", display: "summarized" });
+    assert.equal(officialOptions.extraArgs?.["thinking-display"], "summarized");
+    assert.equal(
+      (officialOptions.settings as { readonly showThinkingSummaries?: boolean } | undefined)
+        ?.showThinkingSummaries,
+      true,
+    );
+  });
+
   it("defaults delegated subagent cache TTL to 5m while preserving explicit 1h and top-level threads", () => {
     const subagentThread = {
       lineage: {
