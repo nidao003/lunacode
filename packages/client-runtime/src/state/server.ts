@@ -1149,6 +1149,12 @@ export function createServerEnvironmentAtoms<R, E>(
       Atom.withLabel(`environment-data:server:luna-token-policy-revision:${environmentId}`),
     ),
   );
+  const lunaCheckpointCleanupRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(0).pipe(
+      Atom.keepAlive,
+      Atom.withLabel(`environment-data:server:luna-checkpoint-cleanup-revision:${environmentId}`),
+    ),
+  );
   const lunaStorageStatsRevisionAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make(0).pipe(
       Atom.keepAlive,
@@ -1859,6 +1865,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.lunaTokenPolicyGet,
       refreshTrigger: ({ environmentId }) => lunaTokenPolicyRevisionAtom(environmentId),
     }),
+    lunaCheckpointCleanup: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:luna-checkpoint-cleanup:get",
+      tag: WS_METHODS.lunaCheckpointCleanupGet,
+      refreshTrigger: ({ environmentId }) => lunaCheckpointCleanupRevisionAtom(environmentId),
+    }),
     lunaStorageStats: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:luna-storage:stats",
       tag: WS_METHODS.lunaStorageStats,
@@ -2425,6 +2436,22 @@ export function createServerEnvironmentAtoms<R, E>(
       onSuccess: ({ environmentId }, registry) =>
         Effect.sync(() => {
           registry.update(lunaTokenPolicyRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    updateLunaCheckpointCleanup: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-checkpoint-cleanup:update",
+      tag: WS_METHODS.lunaCheckpointCleanupUpdate,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaCheckpointCleanupRevisionAtom(environmentId), (n) => n + 1);
+        }),
+    }),
+    runLunaCheckpointCleanupNow: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:luna-checkpoint-cleanup:run-now",
+      tag: WS_METHODS.lunaCheckpointCleanupRunNow,
+      onSuccess: ({ environmentId }, registry) =>
+        Effect.sync(() => {
+          registry.update(lunaCheckpointCleanupRevisionAtom(environmentId), (n) => n + 1);
         }),
     }),
     resetLunaAutoCompactionFuse: createEnvironmentRpcCommand(runtime, {

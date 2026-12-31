@@ -140,6 +140,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.lunaAutoCompactionSave]: AuthSettingsWriteScope,
   [WS_METHODS.lunaAutoCompactionResetFuse]: AuthOrchestrationOperateScope,
   [WS_METHODS.lunaTokenPolicyUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaCheckpointCleanupUpdate]: AuthSettingsWriteScope,
+  [WS_METHODS.lunaCheckpointCleanupRunNow]: AuthSettingsWriteScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

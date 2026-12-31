@@ -43,6 +43,7 @@
     "./keybindings": "./src/keybindings.ts",
     "./lunaAgents": "./src/lunaAgents.ts",
     "./lunaAutoCompaction": "./src/lunaAutoCompaction.ts",
+    "./lunaCheckpointCleanup": "./src/lunaCheckpointCleanup.ts",
     "./lunaDiscussions": "./src/lunaDiscussions.ts",
     "./lunaStorageStats": "./src/lunaStorageStats.ts",
     "./lunaTasks": "./src/lunaTasks.ts",

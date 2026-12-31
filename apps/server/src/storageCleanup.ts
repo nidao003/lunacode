@@ -69,6 +69,8 @@ import * as Settings from "./serverSettings.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { isFilesystemRoot, managedWorktreesDirectories } from "./worktreesDirectory.ts";
 import * as CheckpointCaptureIndex from "./vcs/checkpointCaptureIndex.ts";
+import * as LunaCheckpointCleanupStore from "./lunacode/checkpointCleanupStore.ts";
+import * as LunaCheckpointRefRetention from "./lunacode/checkpointRefRetention.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import { isNonRepositoryGitStderr } from "./vcs/GitVcsDriverCore.ts";
 import {
@@ -404,6 +406,9 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const taskFolders = yield* TaskFolders.TaskFolders;
+  const lunaCheckpointCleanup = yield* Effect.serviceOption(
+    LunaCheckpointCleanupStore.LunaCheckpointCleanupConfigService,
+  );
   const orphanSizes = new Map<string, number | null>();
 
   const platform = yield* HostProcess.Platform;
@@ -3295,6 +3300,21 @@ const make = Effect.gen(function* () {
     yield* cleanCheckpointRefs().pipe(
       Effect.catch((cause) => Effect.logWarning("checkpoint ref cleanup failed", { cause })),
     );
+    if (Option.isSome(lunaCheckpointCleanup)) {
+      yield* LunaCheckpointRefRetention.pruneRetainedCheckpointRefs({
+        service: lunaCheckpointCleanup.value,
+        nowMs: now,
+        sql,
+        git,
+        fs,
+        path,
+        threadCommands,
+      }).pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("lunacode checkpoint ref retention failed", { cause }),
+        ),
+      );
+    }
     yield* retryLeftovers(entries).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
@@ -3466,6 +3486,10 @@ const make = Effect.gen(function* () {
         return requestSweep;
       }),
     );
+    if (Option.isSome(lunaCheckpointCleanup)) {
+      const lunaCheckpointChanges = yield* lunaCheckpointCleanup.value.subscribeChanges;
+      yield* forkParked(Stream.runForEach(lunaCheckpointChanges, () => requestSweep));
+    }
     yield* forkParked(
       Stream.runForEach(events, (event) => {
         if (event.type === "thread.deleted") deletions++;

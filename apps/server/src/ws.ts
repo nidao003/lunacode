@@ -342,6 +342,11 @@ import {
   LunaTokenPolicyService,
   makeStandaloneTokenPolicyRpcFallback,
 } from "./lunacode/tokenPolicyStore.ts";
+import { LunaCheckpointCleanupError } from "@t3tools/contracts/lunaCheckpointCleanup";
+import {
+  LunaCheckpointCleanupConfigService,
+  makeStandaloneCheckpointCleanupRpcFallback,
+} from "./lunacode/checkpointCleanupStore.ts";
 import { inspectLunaStorageStats } from "./lunacode/storageStats.ts";
 import * as EventLoopMonitor from "./observability/EventLoopMonitor.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
@@ -3541,6 +3546,15 @@ const layerWsRpc = (
             Option.isSome(opt) ? Effect.succeed(opt.value) : makeStandaloneTokenPolicyRpcFallback,
           ),
         );
+        const lunaCheckpointCleanupService = yield* Effect.serviceOption(
+          LunaCheckpointCleanupConfigService,
+        ).pipe(
+          Effect.flatMap((opt) =>
+            Option.isSome(opt)
+              ? Effect.succeed(opt.value)
+              : makeStandaloneCheckpointCleanupRpcFallback,
+          ),
+        );
         const lunaServerConfig = yield* ServerConfig.ServerConfig;
         const lunaFileSystem = yield* FileSystem.FileSystem;
         const lunaPath = yield* Path.Path;
@@ -4214,6 +4228,35 @@ const layerWsRpc = (
             lunaTokenPolicyService.get().pipe(Effect.map((settings) => ({ settings }))),
           [WS_METHODS.lunaTokenPolicyUpdate]: (input) =>
             lunaTokenPolicyService.update(input).pipe(Effect.map((settings) => ({ settings }))),
+          [WS_METHODS.lunaCheckpointCleanupGet]: () =>
+            Effect.all({
+              config: lunaCheckpointCleanupService.get(),
+              lastRun: lunaCheckpointCleanupService.getLastRun(),
+            }),
+          [WS_METHODS.lunaCheckpointCleanupUpdate]: (input) =>
+            Effect.all({
+              config: lunaCheckpointCleanupService.update(input),
+              lastRun: lunaCheckpointCleanupService.getLastRun(),
+            }),
+          [WS_METHODS.lunaCheckpointCleanupRunNow]:
+            /* Request instrumentation already owns the span; keep this helper in that context. */
+            Effect.fnUntraced(function* (_input) {
+              yield* storageCleanup.runNow.pipe(
+                Effect.mapError(
+                  (cause) => new LunaCheckpointCleanupError({ message: cause.message }),
+                ),
+              );
+              const config = yield* lunaCheckpointCleanupService.get();
+              const lastRun = (yield* lunaCheckpointCleanupService.getLastRun()) ?? {
+                finishedAt: DateTime.formatIso(yield* DateTime.now),
+                removedRefs: 0,
+                removedBySettledExpiry: 0,
+                removedByScopeLimit: 0,
+                updatedCheckpoints: 0,
+                scannedRepositories: 0,
+              };
+              return { config, lastRun };
+            }),
           [WS_METHODS.lunaStorageStats]: () =>
             inspectLunaStorageStats({ stateDir: lunaServerConfig.stateDir }).pipe(
               Effect.provideService(FileSystem.FileSystem, lunaFileSystem),

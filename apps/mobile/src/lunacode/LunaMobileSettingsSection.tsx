@@ -21,6 +21,7 @@ import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useLunaMobilePreferences } from "./useLunaMobilePreferences";
+import { LunaMobileCheckpointCleanupCard } from "./LunaMobileCheckpointCleanupCard";
 import { LunaMobileTokenGovernanceCard } from "./LunaMobileTokenGovernanceCard";
 
 function clampInt(raw: string, min: number, max: number, fallback: number): number {
@@ -286,6 +287,7 @@ export function LunaMobileSettingsSection() {
   return (
     <View className="gap-6">
       <LunaMobileTokenGovernanceCard environmentId={environmentId} />
+      <LunaMobileCheckpointCleanupCard environmentId={environmentId} />
       {hasAutoCompactionApi ? (
         <SettingsSection
           title="LunaCode · 多 Provider 自动上下文压缩"

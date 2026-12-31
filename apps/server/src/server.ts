@@ -274,6 +274,7 @@ import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
 import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
 import * as LunaAutoCompactionService from "./lunacode/autoCompactionService.ts";
+import * as LunaCheckpointCleanupStore from "./lunacode/checkpointCleanupStore.ts";
 import * as LunaTokenPolicyStore from "./lunacode/tokenPolicyStore.ts";
 import * as ThreadPullRequestService from "./orchestration-v2/ThreadPullRequestService.ts";
 import * as ThreadIssueService from "./orchestration-v2/ThreadIssueService.ts";
@@ -332,9 +333,10 @@ const baseServerSettingsLayer = ServerSettings.layer.pipe(
   Layer.provideMerge(SqlitePersistence.layerConfig),
 );
 
-const layerServerSettings = LunaTokenPolicyStore.layer.pipe(
-  Layer.provideMerge(baseServerSettingsLayer),
-);
+const layerServerSettings = Layer.mergeAll(
+  LunaTokenPolicyStore.layer,
+  LunaCheckpointCleanupStore.layer,
+).pipe(Layer.provideMerge(baseServerSettingsLayer));
 
 const layerNativeTelemetry = NativeTelemetryClient.layer.pipe(
   Layer.provide(ResourceMonitorBinary.layer),

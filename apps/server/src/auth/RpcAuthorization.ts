@@ -165,6 +165,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.lunaDiscussionsGet]: AuthOrchestrationReadScope,
   [WS_METHODS.lunaAutoCompactionGet]: AuthOrchestrationReadScope,
   [WS_METHODS.lunaTokenPolicyGet]: AuthOrchestrationReadScope,
+  [WS_METHODS.lunaCheckpointCleanupGet]: AuthOrchestrationReadScope,
   [WS_METHODS.lunaStorageStats]: AuthOrchestrationReadScope,
   [WS_METHODS.secretsAnswerRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,

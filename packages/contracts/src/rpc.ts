@@ -188,6 +188,15 @@ import {
   LunaAutoCompactionSaveResult,
 } from "./lunaAutoCompaction.ts";
 import {
+  LunaCheckpointCleanupError,
+  LunaCheckpointCleanupGetInput,
+  LunaCheckpointCleanupGetResult,
+  LunaCheckpointCleanupRunNowInput,
+  LunaCheckpointCleanupRunNowResult,
+  LunaCheckpointCleanupUpdateInput,
+  LunaCheckpointCleanupUpdateResult,
+} from "./lunaCheckpointCleanup.ts";
+import {
   LunaTokenPolicyError,
   LunaTokenPolicyGetInput,
   LunaTokenPolicyGetResult,
@@ -932,6 +941,9 @@ export const WS_METHODS = {
   lunaAutoCompactionResetFuse: "luna.autoCompaction.resetFuse",
   lunaTokenPolicyGet: "lunaTokenPolicy.get",
   lunaTokenPolicyUpdate: "lunaTokenPolicy.update",
+  lunaCheckpointCleanupGet: "lunaCheckpointCleanup.get",
+  lunaCheckpointCleanupUpdate: "lunaCheckpointCleanup.update",
+  lunaCheckpointCleanupRunNow: "lunaCheckpointCleanup.runNow",
   lunaStorageStats: "luna.storage.stats",
 } as const;
 
@@ -2987,6 +2999,24 @@ const WsLunaTokenPolicyUpdateRpc = Rpc.make(WS_METHODS.lunaTokenPolicyUpdate, {
   error: Schema.Union([LunaTokenPolicyError, EnvironmentAuthorizationError]),
 });
 
+const WsLunaCheckpointCleanupGetRpc = Rpc.make(WS_METHODS.lunaCheckpointCleanupGet, {
+  payload: LunaCheckpointCleanupGetInput,
+  success: LunaCheckpointCleanupGetResult,
+  error: Schema.Union([LunaCheckpointCleanupError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaCheckpointCleanupUpdateRpc = Rpc.make(WS_METHODS.lunaCheckpointCleanupUpdate, {
+  payload: LunaCheckpointCleanupUpdateInput,
+  success: LunaCheckpointCleanupUpdateResult,
+  error: Schema.Union([LunaCheckpointCleanupError, EnvironmentAuthorizationError]),
+});
+
+const WsLunaCheckpointCleanupRunNowRpc = Rpc.make(WS_METHODS.lunaCheckpointCleanupRunNow, {
+  payload: LunaCheckpointCleanupRunNowInput,
+  success: LunaCheckpointCleanupRunNowResult,
+  error: Schema.Union([LunaCheckpointCleanupError, EnvironmentAuthorizationError]),
+});
+
 const WsLunaStorageStatsRpc = Rpc.make(WS_METHODS.lunaStorageStats, {
   payload: Schema.Struct({}),
   success: LunaStorageStatsResult,
@@ -3243,6 +3273,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsLunaAutoCompactionResetFuseRpc,
   WsLunaTokenPolicyGetRpc,
   WsLunaTokenPolicyUpdateRpc,
+  WsLunaCheckpointCleanupGetRpc,
+  WsLunaCheckpointCleanupUpdateRpc,
+  WsLunaCheckpointCleanupRunNowRpc,
   WsLunaStorageStatsRpc,
   WsScheduledTasksSubscribeRpc,
   WsHomeWidgetsSubscribeRpc,
