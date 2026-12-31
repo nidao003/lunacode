@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Modal, Platform, Pressable, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -9,6 +9,7 @@ import { RefreshControl } from "../../components/ui/RefreshControl";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { useWorkspaceTabs } from "../../features/layout/workspace/WorkspaceTabsContext";
+import { useAppearancePreferences } from "../../features/settings/appearance/AppearancePreferencesProvider";
 import { useMobileCloudAuth } from "../cloudAuth";
 import {
   fetchMobileDeskDevices,
@@ -94,11 +95,13 @@ function canConnectDevice(globalEnabled: boolean, device: MobileDeskDevice): boo
 }
 
 /** Alma inbox-first mobile hierarchy + Sharkode tactile controls + LunaCode native tokens. */
-export function LunaMobileDeskTabScreen() {
+export function LunaMobileDeskTabScreen(props: { readonly standalone?: boolean } = {}) {
+  const standalone = props.standalone === true;
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const workspace = useWorkspaceTabs();
   const { colors } = useControlTheme();
+  const { themeAppearance } = useAppearancePreferences();
   const auth = useMobileCloudAuth();
 
   const [data, setData] = useState<MobileDeskDevicesResponse | null>(null);
@@ -190,10 +193,16 @@ export function LunaMobileDeskTabScreen() {
     ({ win }) => win.state !== "awaiting-approval" && win.state !== "asking",
   );
 
-  const bottomPadding = Math.max(workspace?.bottomClearance ?? 24, insets.bottom + 24);
+  const isDark = themeAppearance === "dark";
+  const topPadding = !standalone && Platform.OS === "android" ? insets.top + 12 : 12;
+  const bottomPadding = Math.max(workspace?.bottomClearance ?? 24, insets.bottom + 24) + 12;
   const iconTint = colors["--color-icon"] ?? colors["--color-foreground"] ?? "#888888";
   const mutedTint = colors["--color-icon-muted"] ?? colors["--color-foreground-muted"] ?? "#888888";
   const primaryTint = colors["--color-primary-text"] ?? colors["--color-primary"] ?? "#1b4ed8";
+  const onlineDotColor = isDark ? "#34d399" : "#059669";
+  const warnDotColor = colors["--color-warning-foreground"] ?? (isDark ? "#fbbf24" : "#bb4d00");
+  const dangerDotColor = colors["--color-danger-foreground"] ?? (isDark ? "#f87171" : "#c10007");
+  const offlineDotColor = colors["--color-icon-muted"] ?? "#71717b";
 
   const statusText = error
     ? "未就绪"
@@ -205,20 +214,25 @@ export function LunaMobileDeskTabScreen() {
           ? `在线 · ${onlineReadyCount} 台就绪`
           : "暂无在线被控端";
 
-  const statusDotClass = error
-    ? "bg-danger-foreground"
+  const statusDotColor = error
+    ? dangerDotColor
     : !data || !data.globalEnabled
-      ? "bg-warning-foreground"
+      ? warnDotColor
       : onlineReadyCount > 0
-        ? "bg-adaptive-emerald-600-400"
-        : "bg-foreground-muted";
+        ? onlineDotColor
+        : offlineDotColor;
 
   return (
     <View className="flex-1 bg-screen">
       <ScrollView
+        className="flex-1 bg-screen"
+        contentInsetAdjustmentBehavior={standalone ? "never" : "automatic"}
+        automaticallyAdjustsScrollIndicatorInsets={!standalone}
+        showsVerticalScrollIndicator={false}
+        alwaysBounceVertical
         contentContainerStyle={{
           paddingHorizontal: 16,
-          paddingTop: 12,
+          paddingTop: topPadding,
           paddingBottom: bottomPadding,
           gap: 16,
         }}
@@ -234,7 +248,10 @@ export function LunaMobileDeskTabScreen() {
               </View>
               <View className="min-w-0 flex-1 gap-0.5">
                 <View className="flex-row items-center gap-2">
-                  <View className={`size-2 rounded-full ${statusDotClass}`} />
+                  <View
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: statusDotColor }}
+                  />
                   <Text className="text-sm font-t3-semibold text-foreground" numberOfLines={1}>
                     {statusText}
                   </Text>
@@ -452,10 +469,10 @@ export function LunaMobileDeskTabScreen() {
                 const ready = canConnectDevice(Boolean(data?.globalEnabled), device);
                 const dotColor =
                   tone === "online"
-                    ? "bg-adaptive-emerald-600-400"
+                    ? onlineDotColor
                     : tone === "warn"
-                      ? "bg-warning-foreground"
-                      : "bg-foreground-muted";
+                      ? warnDotColor
+                      : offlineDotColor;
                 const meta = [
                   formatMobileDeskState(device.state),
                   `${device.windows.length} 个 AI 窗口`,
@@ -476,7 +493,8 @@ export function LunaMobileDeskTabScreen() {
                         {deviceInitials(device.label)}
                       </Text>
                       <View
-                        className={`absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-card ${dotColor}`}
+                        className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-card"
+                        style={{ backgroundColor: dotColor }}
                       />
                     </View>
                     <View className="min-w-0 flex-1 gap-1">

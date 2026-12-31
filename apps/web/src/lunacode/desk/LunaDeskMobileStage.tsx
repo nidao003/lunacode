@@ -651,6 +651,25 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
 
   const showOverlay = !remoteStream || phase !== "live";
   const reasonText = formatDeskReason(device.reasonCode);
+  const nativeSafeInsets =
+    typeof window !== "undefined"
+      ? (
+          window as {
+            readonly __lunaMobileSafeInsets?: {
+              readonly top?: number;
+              readonly bottom?: number;
+            };
+          }
+        ).__lunaMobileSafeInsets
+      : undefined;
+  const pillTopStyle =
+    typeof nativeSafeInsets?.top === "number"
+      ? `${Math.max(nativeSafeInsets.top, 12) + 8}px`
+      : "calc(var(--luna-safe-top, env(safe-area-inset-top, 12px)) + 8px)";
+  const sheetBottomStyle =
+    typeof nativeSafeInsets?.bottom === "number"
+      ? `${Math.max(nativeSafeInsets.bottom, 0) + 8}px`
+      : "calc(var(--luna-safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px)";
   const signalingReady = phase === "connecting" || phase === "live" || phase === "reconnecting";
   const transportReady = phase === "live" || stats.connectionType !== "unknown";
   const streamReady = phase === "live" && Boolean(remoteStream);
@@ -911,7 +930,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       {/* Top floating collapsible pill (RemoteFerry SessionView pattern) */}
       <div
         className="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-2"
-        style={{ top: "calc(var(--luna-safe-top, env(safe-area-inset-top, 12px)) + 8px)" }}
+        style={{ top: pillTopStyle }}
       >
         {pillCollapsed ? (
           <button
@@ -1098,7 +1117,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         <div
           className="fixed inset-x-0 bottom-0 z-50 flex max-h-[54dvh] flex-col overflow-hidden rounded-t-3xl border-t border-border bg-card/95 shadow-2xl backdrop-blur-xl"
           style={{
-            paddingBottom: "calc(var(--luna-safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px)",
+            paddingBottom: sheetBottomStyle,
           }}
         >
           {sheet === "keyboard" ? (

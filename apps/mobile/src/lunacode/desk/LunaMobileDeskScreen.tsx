@@ -77,7 +77,7 @@ export function LunaMobileDeskScreen() {
           </View>
           <View className="w-14" />
         </View>
-        <LunaMobileDeskTabScreen />
+        <LunaMobileDeskTabScreen standalone />
       </View>
     );
   }
@@ -92,12 +92,13 @@ export function LunaMobileDeskScreen() {
     : null;
 
   const allowedOrigin = serverUrl ? new URL(serverUrl).origin : null;
-  const safeInsetScript = `document.documentElement.style.setProperty("--luna-safe-top", "${Math.round(insets.top)}px"); document.documentElement.style.setProperty("--luna-safe-bottom", "${Math.round(insets.bottom)}px"); window.__lunaMobileSafeInsets = { top: ${Math.round(insets.top)}, bottom: ${Math.round(insets.bottom)} };`;
+  const safeTop = Math.round(insets.top);
+  const safeBottom = Math.round(insets.bottom);
   const tokenScript =
     injectedToken && allowedOrigin
       ? `if (window.location.origin === ${JSON.stringify(allowedOrigin)}) { Object.defineProperty(window, "__lunaMobileDeskToken", { value: ${JSON.stringify(injectedToken)}, configurable: true }); }`
       : "";
-  const injectedBeforeLoad = `${safeInsetScript} ${tokenScript} true;`;
+  const injectedBeforeLoad = `(function(){window.__lunaMobileSafeInsets={top:${safeTop},bottom:${safeBottom}};${tokenScript}function apply(){var root=document.documentElement;if(root){root.style.setProperty("--luna-safe-top","${safeTop}px");root.style.setProperty("--luna-safe-bottom","${safeBottom}px");}}apply();document.addEventListener("DOMContentLoaded",apply);window.addEventListener("load",apply);})();true;`;
 
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
