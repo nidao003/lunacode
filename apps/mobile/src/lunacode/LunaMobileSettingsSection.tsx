@@ -22,6 +22,7 @@ import { serverEnvironment } from "../state/server";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useLunaMobilePreferences } from "./useLunaMobilePreferences";
 import { LunaMobileCheckpointCleanupCard } from "./LunaMobileCheckpointCleanupCard";
+import { LunaMobileDeskCard } from "./desk/LunaMobileDeskCard";
 import { LunaMobileTokenGovernanceCard } from "./LunaMobileTokenGovernanceCard";
 
 function clampInt(raw: string, min: number, max: number, fallback: number): number {
@@ -439,6 +440,7 @@ export function LunaMobileSettingsSection() {
           </View>
         </View>
       </SettingsSection>
+      <LunaMobileDeskCard />
     </View>
   );
 }

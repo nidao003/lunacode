@@ -646,4 +646,10 @@ contextBridge.exposeInMainWorld("lunaDesktopBridge", {
   getRtkStatus: () => ipcRenderer.invoke("luna:rtk-get-status"),
   initRtkGlobal: () => ipcRenderer.invoke("luna:rtk-init-global"),
   setLunaAuthUrl: (url: string | null) => ipcRenderer.invoke("luna:set-auth-url", url),
+  getDeskHostStatus: () => ipcRenderer.invoke("luna:desk-get-status"),
+  setDeskHostConfig: (config: unknown) => ipcRenderer.invoke("luna:desk-set-config", config),
+  restartDeskHost: () => ipcRenderer.invoke("luna:desk-restart"),
+  respondDeskConsent: (payload: unknown) =>
+    ipcRenderer.invoke("luna:desk-respond-consent", payload),
+  syncDeskHostConnect: (payload: unknown) => ipcRenderer.invoke("luna:desk-sync-connect", payload),
 });

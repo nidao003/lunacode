@@ -247,6 +247,10 @@
     "./lunaDiscussion": {
       "types": "./src/lunaDiscussion.ts",
       "import": "./src/lunaDiscussion.ts"
+    },
+    "./lunaDeskProtocol": {
+      "types": "./src/lunaDeskProtocol.ts",
+      "import": "./src/lunaDeskProtocol.ts"
     }
   },
   "dependencies": {

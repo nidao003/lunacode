@@ -3,6 +3,7 @@ import * as NodeHttp2 from "node:http2";
 
 import type { ApnsPushConfig, ConnectConfig, FcmPushConfig } from "./config.ts";
 import type { ConnectDatabase, StoredAgentActivity } from "./db.ts";
+import type { DeskAgentWindowRow } from "./desk/store.ts";
 
 export interface AgentActivityAggregateRow {
   readonly environmentId: string;
@@ -119,6 +120,126 @@ export function buildAgentActivityAggregate(
       deepLink: row.deepLink,
     })),
   };
+}
+
+export function deskWindowToStoredActivity(
+  window: DeskAgentWindowRow & { readonly hostLabel?: string },
+  options: { readonly reportWindowTitles: boolean },
+): StoredAgentActivity | null {
+  let phase: string;
+  let headline: string;
+  switch (window.state) {
+    case "awaiting-approval":
+      phase = "waiting_for_approval";
+      headline = "待审批";
+      break;
+    case "asking":
+      phase = "waiting_for_input";
+      headline = window.confidence === "weak" ? "疑似等待回复" : "等待回复";
+      break;
+    case "running":
+      phase = "running";
+      headline = "运行中";
+      break;
+    case "done":
+      phase = "completed";
+      headline = window.confidence === "weak" ? "疑似已完成" : "已完成";
+      break;
+    default:
+      return null;
+  }
+
+  const projectTitle = window.hostLabel || window.appName;
+  const threadTitle =
+    options.reportWindowTitles && window.windowTitle
+      ? `${window.appName} · ${window.windowTitle}`.slice(0, 120)
+      : window.appName;
+  const deepLink = `/desk?env=${encodeURIComponent(window.environmentId)}&window=${encodeURIComponent(window.windowId)}`;
+
+  return {
+    userId: window.userId,
+    environmentId: window.environmentId,
+    threadId: `desk:${window.windowId}`,
+    projectTitle,
+    threadTitle,
+    modelTitle: "Desk AI",
+    phase,
+    headline: window.reason ? `${headline} · ${window.reason}`.slice(0, 120) : headline,
+    detail: null,
+    updatedAt: new Date(window.updatedAt).toISOString(),
+    deepLink,
+    updatedAtMs: window.updatedAt,
+  };
+}
+
+export function buildMergedAgentActivityAggregate(input: {
+  readonly activities: ReadonlyArray<StoredAgentActivity>;
+  readonly deskWindows: ReadonlyArray<DeskAgentWindowRow & { readonly hostLabel?: string }>;
+  readonly reportWindowTitles: boolean;
+}): AgentActivityAggregateState | null {
+  const mappedDesk: Array<StoredAgentActivity> = [];
+  for (const win of input.deskWindows) {
+    const converted = deskWindowToStoredActivity(win, {
+      reportWindowTitles: input.reportWindowTitles,
+    });
+    if (converted) mappedDesk.push(converted);
+  }
+  return buildAgentActivityAggregate([...input.activities, ...mappedDesk]);
+}
+
+export async function dispatchLiveActivityAggregate(input: {
+  readonly config: ConnectConfig;
+  readonly db: ConnectDatabase;
+  readonly userId: string;
+  readonly aggregate: AgentActivityAggregateState | null;
+}): Promise<ReadonlyArray<RelayDeliveryResult>> {
+  if (!input.config.apns) return [];
+  const results: Array<RelayDeliveryResult> = [];
+  const devices = input.db.listFullDevicesForUser(input.userId);
+  const deviceById = new Map(devices.map((d) => [d.deviceId, d]));
+  const liveTokens = input.db.listLiveActivityTokensForUser(input.userId);
+  const nowSec = Math.floor(Date.now() / 1_000);
+  for (const tokenRow of liveTokens) {
+    const device = deviceById.get(tokenRow.deviceId);
+    if (device?.preferences?.liveActivitiesEnabled === false) continue;
+    const bundleId = device?.bundleId || input.config.apns.bundleId;
+    const kind = input.aggregate ? "live_activity_update" : "live_activity_end";
+    const res = await sendApnsHttp2({
+      apns: input.config.apns,
+      token: tokenRow.activityPushToken,
+      pushType: "liveactivity",
+      topic: `${bundleId}.push-type.liveactivity`,
+      sandbox:
+        device?.apsEnvironment !== undefined && device?.apsEnvironment !== null
+          ? device.apsEnvironment === "sandbox"
+          : input.config.apns.useSandbox,
+      payload: {
+        aps: input.aggregate
+          ? {
+              timestamp: nowSec,
+              event: "update",
+              "content-state": input.aggregate,
+            }
+          : {
+              timestamp: nowSec,
+              event: "end",
+              "dismissal-date": nowSec,
+            },
+      },
+    });
+    if (res.invalidToken) {
+      input.db.deleteLiveActivityToken(input.userId, tokenRow.deviceId);
+    }
+    results.push({
+      deviceId: tokenRow.deviceId,
+      kind,
+      ok: res.ok,
+      apnsStatus: res.status,
+      apnsReason: res.reason,
+      apnsId: res.apnsId,
+    });
+  }
+  return results;
 }
 
 function shouldNotifyForPhase(
@@ -607,43 +728,101 @@ export async function dispatchPushForActivity(input: {
   }
 
   if (input.config.apns) {
-    const deviceById = new Map(devices.map((d) => [d.deviceId, d]));
-    const liveTokens = input.db.listLiveActivityTokensForUser(input.userId);
-    const nowSec = Math.floor(Date.now() / 1_000);
-    for (const tokenRow of liveTokens) {
-      const device = deviceById.get(tokenRow.deviceId);
-      if (device?.preferences?.liveActivitiesEnabled === false) continue;
-      const bundleId = device?.bundleId || input.config.apns.bundleId;
-      const kind = input.aggregate ? "live_activity_update" : "live_activity_end";
+    const liveResults = await dispatchLiveActivityAggregate({
+      config: input.config,
+      db: input.db,
+      userId: input.userId,
+      aggregate: input.aggregate,
+    });
+    results.push(...liveResults);
+  }
+
+  return results;
+}
+
+export async function dispatchDeskNotification(input: {
+  readonly config: ConnectConfig;
+  readonly db: ConnectDatabase;
+  readonly userId: string;
+  readonly title: string;
+  readonly body: string;
+  readonly urgent: boolean;
+  readonly data: Record<string, string>;
+}): Promise<ReadonlyArray<RelayDeliveryResult>> {
+  const user = input.db.findUserById(input.userId);
+  if (!user || user.disabledAt !== null || !user.permissions.mobilePush) {
+    return [];
+  }
+  const results: Array<RelayDeliveryResult> = [];
+  const devices = input.db.listFullDevicesForUser(input.userId);
+
+  for (const device of devices) {
+    if (!device.pushToken || device.preferences?.notificationsEnabled === false) {
+      continue;
+    }
+    if (
+      device.pushToken.startsWith("ExponentPushToken[") ||
+      device.pushToken.startsWith("ExpoPushToken[")
+    ) {
+      const res = await sendExpoPush({
+        token: device.pushToken,
+        title: input.title,
+        body: input.body,
+        data: input.data,
+      });
+      if (res.invalidToken) input.db.clearDevicePushToken(input.userId, device.deviceId);
+      results.push({
+        deviceId: device.deviceId,
+        kind: "push_notification",
+        ok: res.ok,
+        apnsStatus: res.status,
+        apnsReason: res.reason,
+        apnsId: res.apnsId,
+      });
+      continue;
+    }
+    if (device.platform === "ios" && input.config.apns) {
       const res = await sendApnsHttp2({
         apns: input.config.apns,
-        token: tokenRow.activityPushToken,
-        pushType: "liveactivity",
-        topic: `${bundleId}.push-type.liveactivity`,
+        token: device.pushToken,
+        pushType: "alert",
+        topic: device.bundleId || input.config.apns.bundleId,
         sandbox:
-          device?.apsEnvironment !== undefined && device?.apsEnvironment !== null
+          device.apsEnvironment !== undefined && device.apsEnvironment !== null
             ? device.apsEnvironment === "sandbox"
             : input.config.apns.useSandbox,
         payload: {
-          aps: input.aggregate
-            ? {
-                timestamp: nowSec,
-                event: "update",
-                "content-state": input.aggregate,
-              }
-            : {
-                timestamp: nowSec,
-                event: "end",
-                "dismissal-date": nowSec,
-              },
+          aps: {
+            alert: { title: input.title, body: input.body },
+            sound: "default",
+            "interruption-level": input.urgent ? "time-sensitive" : "active",
+          },
+          ...input.data,
         },
       });
-      if (res.invalidToken) {
-        input.db.deleteLiveActivityToken(input.userId, tokenRow.deviceId);
-      }
+      if (res.invalidToken) input.db.clearDevicePushToken(input.userId, device.deviceId);
       results.push({
-        deviceId: tokenRow.deviceId,
-        kind,
+        deviceId: device.deviceId,
+        kind: "push_notification",
+        ok: res.ok,
+        apnsStatus: res.status,
+        apnsReason: res.reason,
+        apnsId: res.apnsId,
+      });
+      continue;
+    }
+    if (device.platform === "android" && input.config.fcm) {
+      const res = await sendFcmPush({
+        fcm: input.config.fcm,
+        token: device.pushToken,
+        title: input.title,
+        body: input.body,
+        data: input.data,
+      });
+      if (res.invalidToken) input.db.clearDevicePushToken(input.userId, device.deviceId);
+      results.push({
+        deviceId: device.deviceId,
+        kind: "push_notification",
         ok: res.ok,
         apnsStatus: res.status,
         apnsReason: res.reason,
@@ -651,6 +830,5 @@ export async function dispatchPushForActivity(input: {
       });
     }
   }
-
   return results;
 }

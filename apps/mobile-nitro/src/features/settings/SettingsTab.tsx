@@ -11,6 +11,7 @@ import { SplitEmptyDetail } from "../../navigation/SplitEmptyDetail.tsx";
 import type { DetailRoutes, SettingsRoutes, UsageRoutes } from "../../routes.ts";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { HomeScreen } from "../home/HomeScreen.tsx";
+import { DeskScreen } from "../desk/DeskScreen.tsx";
 import { IssuesScreen } from "../issues/IssuesScreen.tsx";
 import { PullRequestsScreen } from "../pull-requests/PullRequestsScreen.tsx";
 import { UsageAccountScreen } from "../usage/UsageAccountScreen.tsx";
@@ -509,6 +510,16 @@ export function SettingsTab() {
         component={PullRequestsScreen}
         getId={() => "OverflowPullRequests"}
         options={{ title: m(msg("Pull requests")) }}
+      />
+      <SettingsStack.Screen
+        name="OverflowDesk"
+        component={DeskScreen}
+        getId={() => "OverflowDesk"}
+        options={{
+          title: m(
+            msg({ context: "navigation tab, remote desktop and AI window takeover" })`Remote Desk`,
+          ),
+        }}
       />
       <SettingsStack.Screen
         name="OverflowIssues"

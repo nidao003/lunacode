@@ -431,8 +431,13 @@ export type SettingsRoutes = {
   /** Overflow navigation tabs opened from the top of Settings when not pinned to the tab bar. */
   OverflowChats: undefined;
   OverflowPullRequests: undefined;
+  OverflowDesk: undefined;
   OverflowIssues: undefined;
   OverflowUsage: undefined;
+};
+
+export type DeskRoutes = {
+  Desk: undefined;
 };
 
 export type UsageRoutes = {
@@ -456,6 +461,7 @@ export type TabStackRoutes = {
 export type TabRoutes = {
   Chats: undefined;
   PullRequests: undefined;
+  DeskTab: undefined;
   IssuesTab: undefined;
   UsageTab: undefined;
   SettingsTab: undefined;

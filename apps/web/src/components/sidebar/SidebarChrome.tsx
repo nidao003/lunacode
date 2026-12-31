@@ -2,6 +2,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   ChartNoAxesColumnIcon,
+  MonitorIcon,
   SettingsIcon,
   GiftIcon,
 } from "lucide-react";
@@ -282,6 +283,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/settings" });
   };
 
+  const handleDeskClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/desk" });
+  };
+
   const handleUsageClick = () => {
     if (isMobile) {
       setOpenMobile(false);
@@ -340,6 +346,15 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
+            />
+          ) : null}
+          {!hiddenEntries.includes("desk") ? (
+            <SidebarUtilityItem
+              icon={<MonitorIcon />}
+              label={gt({
+                context: "navigation tab, remote desktop and AI window takeover",
+              })`Remote Desk`}
+              onClick={handleDeskClick}
             />
           ) : null}
           {!hiddenEntries.includes("usage") ? (

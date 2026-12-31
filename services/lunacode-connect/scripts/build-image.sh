@@ -110,9 +110,14 @@ if [[ "$SKIP_WEB" != "true" ]]; then
   (
     cd "${REPO_ROOT}/apps/web"
     if [[ "$MODE" == "push" && -z "${LUNACODE_IGNORE_ENV_LOCAL+x}" ]]; then
-      LUNACODE_IGNORE_ENV_LOCAL=1 vp run build
+      LUNACODE_IGNORE_ENV_LOCAL=1 \
+        VITE_HOSTED_APP_CHANNEL="${VITE_HOSTED_APP_CHANNEL:-latest}" \
+        VITE_LUNACODE_SELF_HOSTED_AUTH="${VITE_LUNACODE_SELF_HOSTED_AUTH:-1}" \
+        vp run build
     else
-      vp run build
+      VITE_HOSTED_APP_CHANNEL="${VITE_HOSTED_APP_CHANNEL:-latest}" \
+        VITE_LUNACODE_SELF_HOSTED_AUTH="${VITE_LUNACODE_SELF_HOSTED_AUTH:-1}" \
+        vp run build
     fi
   )
 fi

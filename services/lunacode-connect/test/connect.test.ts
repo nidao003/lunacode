@@ -1284,7 +1284,11 @@ NodeTest.describe("lunacode-connect super admin and legacy DB migration", () => 
 
       const localHttp = `http://127.0.0.1:${connectPort}`;
 
-      // Unauthenticated GET /admin redirects to /login?next=%2Fadmin.
+      // Unauthenticated GET /admin redirects to /login?next=%2Fadmin; trailing slash redirects to /admin.
+      const unauthAdminSlash = await fetch(`${localHttp}/admin/`, { redirect: "manual" });
+      NodeAssert.equal(unauthAdminSlash.status, 302);
+      NodeAssert.equal(unauthAdminSlash.headers.get("location"), "/admin");
+
       const unauthAdmin = await fetch(`${localHttp}/admin`, { redirect: "manual" });
       NodeAssert.equal(unauthAdmin.status, 302);
       NodeAssert.equal(unauthAdmin.headers.get("location"), "/login?next=%2Fadmin");

@@ -176,6 +176,7 @@ import { LunaMobileFlowStudioScreen } from "./lunacode/workflows/LunaMobileFlowS
 import { SettingsAboutRouteScreen } from "./features/settings/SettingsAboutRouteScreen";
 import { SettingsNotificationsRouteScreen } from "./features/settings/SettingsNotificationsRouteScreen";
 import { SettingsRouteScreen } from "./features/settings/SettingsRouteScreen";
+import { LunaMobileDeskScreen } from "./lunacode/desk/LunaMobileDeskScreen";
 import { SettingsLabsRouteScreen } from "./features/settings/ThreadSettingsSections";
 import { SettingsEnvironmentFilterProvider } from "./features/settings/settings-environment-filter";
 import { openSettings, settingsOpenIn } from "./features/settings/settings-navigation";
@@ -699,6 +700,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
         contentStyle: { backgroundColor: "transparent" },
         ...compactBrandHeaderOptions,
       },
+    }),
+    LunaDesk: createNativeStackScreen({
+      screen: LunaMobileDeskScreen,
+      linking: { path: "desk/:env?", alias: ["desk"] },
+      options: { ...pageRoute(), headerShown: false, gestureEnabled: false },
     }),
     PullRequest: createNativeStackScreen({
       screen: PullRequestRouteScreen,

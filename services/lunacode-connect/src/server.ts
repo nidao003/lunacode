@@ -9,6 +9,10 @@ import { bootstrapAdmins, handleAuthRoute, sendJson } from "./authRoutes.ts";
 import type { ConnectConfig } from "./config.ts";
 import { loadOrCreateMintKeys, type MintKeyPair } from "./crypto.ts";
 import { ConnectDatabase } from "./db.ts";
+import { handleAdminDeskRoute } from "./desk/adminDeskRoutes.ts";
+import { handleDeskRoute } from "./desk/routes.ts";
+import { DeskSignalingHub } from "./desk/signaling.ts";
+import { DeskStore } from "./desk/store.ts";
 import { handleRelayRoute } from "./relayRoutes.ts";
 import { TunnelHub } from "./tunnelHub.ts";
 import { replayHeldWebhooksForEnvironment } from "./webhookRelay.ts";
@@ -71,6 +75,10 @@ function serveHostedWebStatic(input: {
 
   if (
     decodedPath === "/health" ||
+    decodedPath === "/admin" ||
+    decodedPath.startsWith("/admin/") ||
+    decodedPath === "/login" ||
+    decodedPath === "/connect" ||
     decodedPath.startsWith("/api/") ||
     decodedPath.startsWith("/oauth/") ||
     decodedPath.startsWith("/v1/") ||
@@ -258,6 +266,12 @@ export async function startConnectServer(config: ConnectConfig): Promise<Connect
   });
   const tunnelHub = new TunnelHub(db);
   const issuer = config.publicOrigin.replace(/\/+$/u, "");
+  const deskStore = new DeskStore(db);
+  const deskSignalingHub = new DeskSignalingHub({
+    store: deskStore,
+    mintKeys,
+    issuer,
+  });
   tunnelHub.setOnTunnelConnected((env) => {
     void replayHeldWebhooksForEnvironment({
       env,
@@ -302,10 +316,34 @@ export async function startConnectServer(config: ConnectConfig): Promise<Connect
       if (await handleAuthRoute({ ctx, config, mintKeys, db })) {
         return;
       }
+      if (
+        await handleAdminDeskRoute({
+          ctx,
+          config,
+          mintKeys,
+          db,
+          deskStore,
+          signalingHub: deskSignalingHub,
+        })
+      ) {
+        return;
+      }
+      if (
+        await handleDeskRoute({
+          ctx,
+          config,
+          mintKeys,
+          db,
+          deskStore,
+          signalingHub: deskSignalingHub,
+        })
+      ) {
+        return;
+      }
       if (await handleAdminRoute({ ctx, config, mintKeys, db, tunnelHub })) {
         return;
       }
-      if (await handleRelayRoute({ ctx, config, mintKeys, db, tunnelHub })) {
+      if (await handleRelayRoute({ ctx, config, mintKeys, db, tunnelHub, deskStore })) {
         return;
       }
       if (serveHostedWebStatic({ webDistDir: config.webDistDir, req, res, url })) {
@@ -335,6 +373,10 @@ export async function startConnectServer(config: ConnectConfig): Promise<Connect
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname === "/_tunnel/connect") {
       tunnelHub.handleControlUpgrade(req, socket, head);
+      return;
+    }
+    if (url.pathname === "/_desk/signal") {
+      deskSignalingHub.handleUpgrade(req, socket, head);
       return;
     }
     const resolved = resolveTunnelRequest(config, tunnelHub, req);
@@ -371,6 +413,7 @@ export async function startConnectServer(config: ConnectConfig): Promise<Connect
     port: boundPort,
     origin,
     close: async () => {
+      deskSignalingHub.closeAll();
       tunnelHub.closeAll();
       server.closeAllConnections();
       await new Promise<void>((resolve) => {

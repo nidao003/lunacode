@@ -85,7 +85,19 @@ export function resolveDefaultLunaAuthUrl(): string | null {
   const raw =
     trimNonEmpty(import.meta.env.VITE_LUNACODE_AUTH_URL as string | undefined) ??
     trimNonEmpty(import.meta.env.VITE_LUNACODE_CONNECT_URL as string | undefined);
-  return raw ? normalizeLunaServerUrlInput(raw) : null;
+  if (raw) {
+    return normalizeLunaServerUrlInput(raw);
+  }
+  if (
+    typeof window !== "undefined" &&
+    !window.desktopBridge &&
+    window.location?.origin &&
+    isHostedStaticApp() &&
+    trimNonEmpty(import.meta.env.VITE_LUNACODE_SELF_HOSTED_AUTH as string | undefined) === "1"
+  ) {
+    return normalizeLunaServerUrlInput(window.location.origin);
+  }
+  return null;
 }
 
 export function isLunaSelfHostedAuthEnabled(): boolean {

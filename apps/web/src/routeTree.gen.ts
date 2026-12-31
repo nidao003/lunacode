@@ -27,6 +27,7 @@ import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-reques
 import { Route as ChatOverviewRouteImport } from './routes/_chat.overview'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
+import { Route as ChatDeskRouteImport } from './routes/_chat.desk'
 import { Route as ChatAgentsRouteImport } from './routes/_chat.agents'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
@@ -150,6 +151,11 @@ const ChatNewRoute = ChatNewRouteImport.update({
 const ChatIssuesRoute = ChatIssuesRouteImport.update({
   id: '/issues',
   path: '/issues',
+  getParentRoute: () => ChatRoute,
+} as any)
+const ChatDeskRoute = ChatDeskRouteImport.update({
+  id: '/desk',
+  path: '/desk',
   getParentRoute: () => ChatRoute,
 } as any)
 const ChatAgentsRoute = ChatAgentsRouteImport.update({
@@ -348,6 +354,7 @@ export interface FileRoutesByFullPath {
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
   '/agents': typeof ChatAgentsRoute
+  '/desk': typeof ChatDeskRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/overview': typeof ChatOverviewRoute
@@ -401,6 +408,7 @@ export interface FileRoutesByTo {
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
   '/agents': typeof ChatAgentsRoute
+  '/desk': typeof ChatDeskRoute
   '/issues': typeof ChatIssuesRoute
   '/new': typeof ChatNewRoute
   '/overview': typeof ChatOverviewRoute
@@ -457,6 +465,7 @@ export interface FileRoutesById {
   '/welcome': typeof WelcomeRoute
   '/wrapped': typeof WrappedRoute
   '/_chat/agents': typeof ChatAgentsRoute
+  '/_chat/desk': typeof ChatDeskRoute
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/new': typeof ChatNewRoute
   '/_chat/overview': typeof ChatOverviewRoute
@@ -514,6 +523,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/wrapped'
     | '/agents'
+    | '/desk'
     | '/issues'
     | '/new'
     | '/overview'
@@ -567,6 +577,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/wrapped'
     | '/agents'
+    | '/desk'
     | '/issues'
     | '/new'
     | '/overview'
@@ -622,6 +633,7 @@ export interface FileRouteTypes {
     | '/welcome'
     | '/wrapped'
     | '/_chat/agents'
+    | '/_chat/desk'
     | '/_chat/issues'
     | '/_chat/new'
     | '/_chat/overview'
@@ -807,6 +819,13 @@ declare module '@tanstack/react-router' {
       path: '/issues'
       fullPath: '/issues'
       preLoaderRoute: typeof ChatIssuesRouteImport
+      parentRoute: typeof ChatRoute
+    }
+    '/_chat/desk': {
+      id: '/_chat/desk'
+      path: '/desk'
+      fullPath: '/desk'
+      preLoaderRoute: typeof ChatDeskRouteImport
       parentRoute: typeof ChatRoute
     }
     '/_chat/agents': {
@@ -1125,6 +1144,7 @@ const ChatSettingsRouteWithChildren = ChatSettingsRoute._addFileChildren(
 
 interface ChatRouteChildren {
   ChatAgentsRoute: typeof ChatAgentsRoute
+  ChatDeskRoute: typeof ChatDeskRoute
   ChatIssuesRoute: typeof ChatIssuesRoute
   ChatNewRoute: typeof ChatNewRoute
   ChatOverviewRoute: typeof ChatOverviewRoute
@@ -1143,6 +1163,7 @@ interface ChatRouteChildren {
 
 const ChatRouteChildren: ChatRouteChildren = {
   ChatAgentsRoute: ChatAgentsRoute,
+  ChatDeskRoute: ChatDeskRoute,
   ChatIssuesRoute: ChatIssuesRoute,
   ChatNewRoute: ChatNewRoute,
   ChatOverviewRoute: ChatOverviewRoute,

@@ -20,7 +20,12 @@ import {
   verifyEdDsaJwt,
 } from "./crypto.ts";
 import type { ConnectDatabase, EnvironmentRow } from "./db.ts";
-import { buildAgentActivityAggregate, dispatchPushForActivity } from "./pushDispatcher.ts";
+import type { DeskStore } from "./desk/store.ts";
+import {
+  buildAgentActivityAggregate,
+  buildMergedAgentActivityAggregate,
+  dispatchPushForActivity,
+} from "./pushDispatcher.ts";
 import type { TunnelHub } from "./tunnelHub.ts";
 import {
   deliverWebhookToEnvironment,
@@ -400,8 +405,9 @@ export async function handleRelayRoute(input: {
   readonly mintKeys: MintKeyPair;
   readonly db: ConnectDatabase;
   readonly tunnelHub: TunnelHub;
+  readonly deskStore?: DeskStore;
 }): Promise<boolean> {
-  const { ctx, config, mintKeys, db, tunnelHub } = input;
+  const { ctx, config, mintKeys, db, tunnelHub, deskStore } = input;
   const { req, res, url, body } = ctx;
   const method = req.method ?? "GET";
   const path = url.pathname;
@@ -1475,7 +1481,15 @@ export async function handleRelayRoute(input: {
       });
     }
 
-    const aggregate = buildAgentActivityAggregate(db.listAgentActivitiesForUser(env.userId));
+    const aggregate = deskStore
+      ? buildMergedAgentActivityAggregate({
+          activities: db.listAgentActivitiesForUser(env.userId),
+          deskWindows: deskStore.getPolicy().globalEnabled
+            ? deskStore.listAgentWindowsForUser(env.userId)
+            : [],
+          reportWindowTitles: deskStore.getPolicy().reportWindowTitles,
+        })
+      : buildAgentActivityAggregate(db.listAgentActivitiesForUser(env.userId));
     const deliveries = await dispatchPushForActivity({
       config,
       db,
@@ -1591,7 +1605,15 @@ export async function handleRelayRoute(input: {
       sendJson(res, auth.status, auth.error);
       return true;
     }
-    const aggregate = buildAgentActivityAggregate(db.listAgentActivitiesForUser(auth.userId));
+    const aggregate = deskStore
+      ? buildMergedAgentActivityAggregate({
+          activities: db.listAgentActivitiesForUser(auth.userId),
+          deskWindows: deskStore.getPolicy().globalEnabled
+            ? deskStore.listAgentWindowsForUser(auth.userId)
+            : [],
+          reportWindowTitles: deskStore.getPolicy().reportWindowTitles,
+        })
+      : buildAgentActivityAggregate(db.listAgentActivitiesForUser(auth.userId));
     sendJson(res, 200, { aggregate });
     return true;
   }

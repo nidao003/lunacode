@@ -134,6 +134,29 @@ describe("web cloud publicConfig", () => {
     expect(resolveCloudAuthMode()).toBe("lunacode");
   });
 
+  it("falls back to window.location.origin for hosted self-hosted web builds without a baked URL", () => {
+    vi.stubEnv("VITE_HOSTED_APP_CHANNEL", "latest");
+    vi.stubEnv("VITE_LUNACODE_SELF_HOSTED_AUTH", "1");
+    vi.stubEnv("VITE_LUNACODE_AUTH_URL", "");
+    vi.stubEnv("VITE_LUNACODE_CONNECT_URL", "");
+    vi.stubEnv("VITE_T3CODE_RELAY_URL", "");
+    vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
+    vi.stubGlobal("window", {
+      location: new URL("https://connect.example.test:8443/"),
+      localStorage: {
+        getItem: () => null,
+        setItem: () => undefined,
+        removeItem: () => undefined,
+        clear: () => undefined,
+      },
+    });
+
+    expect(resolveDefaultLunaAuthUrl()).toBe("https://connect.example.test:8443");
+    expect(resolveLunaAuthUrl()).toBe("https://connect.example.test:8443");
+    expect(resolveCloudPublicConfig().relayUrl).toBe("https://connect.example.test:8443");
+    expect(resolveCloudAuthMode()).toBe("lunacode");
+  });
+
   it("overrides build-time auth and relay URLs in localStorage and resets cleanly to default", () => {
     vi.stubEnv("VITE_LUNACODE_AUTH_URL", "https://default.example.test:8443");
     vi.stubEnv("VITE_T3CODE_RELAY_URL", "https://default.example.test:8443");

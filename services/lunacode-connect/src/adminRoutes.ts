@@ -103,6 +103,15 @@ export async function handleAdminRoute(input: {
   const method = req.method ?? "GET";
   const path = url.pathname;
 
+  if (method === "GET" && path === "/admin/") {
+    res.writeHead(302, {
+      location: "/admin",
+      "cache-control": "no-store",
+    });
+    res.end();
+    return true;
+  }
+
   if (method === "GET" && path === "/admin") {
     const user = authenticateUserBearerOrSession({ req, config, mintKeys, db });
     if (!user) {
@@ -727,6 +736,55 @@ function renderAdminConsoleHtml(admin: { readonly email: string; readonly id: st
         </table>
       </div>
     </div>
+
+    <div class="panel">
+      <h2>远程桌面（Desk）策略与审计</h2>
+      <form id="deskPolicyForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end;margin-bottom:14px;">
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="deskGlobalEnabled" />
+          <span>全局启用远程桌面</span>
+        </label>
+        <label class="checkbox-row" style="margin:0;">
+          <input type="checkbox" id="deskReportTitles" />
+          <span>上报窗口标题（关则只留 appId）</span>
+        </label>
+        <div>
+          <label for="deskMaxPerDevice">单设备并发上限</label>
+          <input id="deskMaxPerDevice" type="number" min="1" max="16" value="1" style="margin:0;" />
+        </div>
+        <div>
+          <label for="deskMaxPerUser">单账号并发上限</label>
+          <input id="deskMaxPerUser" type="number" min="1" max="32" value="3" style="margin:0;" />
+        </div>
+        <div>
+          <label for="deskMaxDuration">会话最长时长(秒)</label>
+          <input id="deskMaxDuration" type="number" min="60" max="86400" value="28800" style="margin:0;" />
+        </div>
+        <div>
+          <button class="primary" type="submit">保存 Desk 策略</button>
+        </div>
+      </form>
+      <div id="deskRelayStatus" class="topbar-sub" style="margin-bottom:10px;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>会话ID</th>
+              <th>设备</th>
+              <th>状态</th>
+              <th>策略</th>
+              <th>连接</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="deskSessionsTbody"></tbody>
+        </table>
+      </div>
+      <div style="margin-top:12px;">
+        <h3 style="margin:0 0 8px;font-size:14px;">最近审计事件（只读）</h3>
+        <div id="deskAuditBox" style="max-height:200px;overflow:auto;font-family:ui-monospace,monospace;font-size:11px;color:var(--muted);"></div>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -867,6 +925,7 @@ function renderAdminConsoleHtml(admin: { readonly email: string; readonly id: st
     document.getElementById("refreshBtn").onclick = () => {
       showStatus("");
       void loadOverview();
+      void loadDeskOverview();
     };
 
     document.getElementById("logoutBtn").onclick = async () => {
@@ -1010,7 +1069,77 @@ function renderAdminConsoleHtml(admin: { readonly email: string; readonly id: st
       }
     };
 
+    async function loadDeskOverview() {
+      try {
+        const [ov, audit] = await Promise.all([
+          apiRequest("/api/admin/desk/overview"),
+          apiRequest("/api/admin/desk/audit?limit=40"),
+        ]);
+        const p = ov.policy || {};
+        document.getElementById("deskGlobalEnabled").checked = Boolean(p.globalEnabled);
+        document.getElementById("deskReportTitles").checked = p.reportWindowTitles !== false;
+        document.getElementById("deskMaxPerDevice").value = String(p.maxSessionsPerDevice ?? 1);
+        document.getElementById("deskMaxPerUser").value = String(p.maxSessionsPerUser ?? 3);
+        document.getElementById("deskMaxDuration").value = String(p.maxSessionDurationSec ?? 28800);
+        document.getElementById("deskRelayStatus").textContent =
+          "TURN 中继状态：" + (ov.relayConfigured ? "已配置" : "未配置（仅 LAN / 直连 P2P 可用）");
+        const tbody = document.getElementById("deskSessionsTbody");
+        const sessions = ov.recentSessions || [];
+        tbody.innerHTML = sessions.map((s) => {
+          const active = ["pending","approved","connecting","live"].includes(s.state);
+          return "<tr><td><code>" + escHtml(String(s.sessionId).slice(0,8)) + "</code></td><td>" +
+            escHtml(s.environmentId) + "</td><td>" + escHtml(s.state) + "</td><td>" +
+            escHtml(s.policy) + "</td><td>" + escHtml(s.connectionType) + "</td><td>" +
+            (active ? '<button class="danger" data-desk-close="' + escHtml(s.sessionId) + '">强制断开</button>' : "-") +
+            "</td></tr>";
+        }).join("") || '<tr><td colspan="6" style="color:var(--muted);">暂无远程桌面会话</td></tr>';
+        const auditBox = document.getElementById("deskAuditBox");
+        auditBox.innerHTML = (audit.entries || []).map((a) =>
+          "<div>" + escHtml(new Date(a.ts).toISOString()) + " | <strong>" + escHtml(a.event) +
+          "</strong> | env=" + escHtml(a.environmentId || "-") + " | " + escHtml(a.detailJson || "{}") + "</div>"
+        ).join("") || "<div>暂无审计记录</div>";
+      } catch (err) {
+        console.warn("desk overview error", err);
+      }
+    }
+
+    document.getElementById("deskPolicyForm").onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await apiRequest("/api/admin/desk/policy", {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            globalEnabled: document.getElementById("deskGlobalEnabled").checked,
+            reportWindowTitles: document.getElementById("deskReportTitles").checked,
+            maxSessionsPerDevice: Number(document.getElementById("deskMaxPerDevice").value || 1),
+            maxSessionsPerUser: Number(document.getElementById("deskMaxPerUser").value || 3),
+            maxSessionDurationSec: Number(document.getElementById("deskMaxDuration").value || 28800),
+          }),
+        });
+        showStatus("Desk 策略已更新。", false);
+        await loadDeskOverview();
+      } catch (err) {
+        showStatus(err.message, true);
+      }
+    };
+
+    document.getElementById("deskSessionsTbody").onclick = async (e) => {
+      const btn = e.target.closest("button[data-desk-close]");
+      if (!btn) return;
+      try {
+        await apiRequest("/api/admin/desk/sessions/" + encodeURIComponent(btn.dataset.deskClose) + "/close", {
+          method: "POST",
+        });
+        showStatus("已强制断开远程桌面会话。", false);
+        await loadDeskOverview();
+      } catch (err) {
+        showStatus(err.message, true);
+      }
+    };
+
     void loadOverview();
+    void loadDeskOverview();
   </script>
 </body>
 </html>`;

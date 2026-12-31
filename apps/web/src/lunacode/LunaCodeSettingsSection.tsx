@@ -5,6 +5,7 @@ import { Button } from "~/components/ui/button";
 import { resolveCloudAuthMode } from "~/cloud/publicConfig";
 import { LunaAutoCompactionSettingsCard } from "./LunaAutoCompactionSettingsCard";
 import { LunaCheckpointCleanupCard } from "./LunaCheckpointCleanupCard";
+import { LunaDeskSettingsCard } from "./desk/LunaDeskSettingsCard";
 import { LunaServerUrlConfigCard } from "./LunaServerUrlConfigCard";
 import { LunaStorageStatsCard } from "./LunaStorageStatsCard";
 import { LunaTokenGovernancePanel } from "./settings/LunaTokenGovernancePanel";
@@ -334,6 +335,7 @@ export function LunaCodeSettingsSection() {
 
       <LunaStorageStatsCard />
       <LunaCheckpointCleanupCard />
+      <LunaDeskSettingsCard />
     </SettingsSection>
   );
 }

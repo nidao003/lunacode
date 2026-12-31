@@ -3,6 +3,8 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
+import { migrateDeskTables } from "./desk/store.ts";
+
 export type UserRole = "admin" | "user";
 
 export interface UserPermissions {
@@ -347,6 +349,7 @@ export class ConnectDatabase {
         `ALTER TABLE users ADD COLUMN permissions_json TEXT NOT NULL DEFAULT '{"managedTunnels":true,"webhooks":true,"mobilePush":true}';`,
       );
     }
+    migrateDeskTables(this.db);
   }
 
   close(): void {

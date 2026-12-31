@@ -15,6 +15,12 @@ export interface FcmPushConfig {
   readonly privateKeyPem: string;
 }
 
+export interface DeskTurnConfig {
+  readonly urls: ReadonlyArray<string>;
+  readonly secret: string;
+  readonly realm: string;
+}
+
 export interface ConnectConfig {
   readonly host: string;
   readonly port: number;
@@ -42,6 +48,7 @@ export interface ConnectConfig {
   readonly mintPublicKeyPem: string | undefined;
   readonly apns: ApnsPushConfig | null;
   readonly fcm: FcmPushConfig | null;
+  readonly deskTurn?: DeskTurnConfig | null;
 }
 
 function trimNonEmpty(value: string | undefined): string | undefined {
@@ -192,5 +199,20 @@ export function loadConnectConfig(env: NodeJS.ProcessEnv = process.env): Connect
     mintPublicKeyPem: trimNonEmpty(env.MINT_PUBLIC_KEY_PEM)?.replace(/\\n/gu, "\n"),
     apns: loadApnsConfig(env),
     fcm: loadFcmConfig(env),
+    deskTurn: loadDeskTurnConfig(env),
+  };
+}
+
+function loadDeskTurnConfig(env: NodeJS.ProcessEnv): DeskTurnConfig | null {
+  const secret = trimNonEmpty(env.DESK_TURN_SECRET);
+  const urls = (env.DESK_TURN_URLS ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  if (!secret || urls.length === 0) return null;
+  return {
+    urls,
+    secret,
+    realm: trimNonEmpty(env.DESK_TURN_REALM) ?? "turn.example.com",
   };
 }
