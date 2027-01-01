@@ -154,9 +154,22 @@ public final class VirtualDisplayManager {
         }
 
         let targetFrame = usableAxFrame(for: displayId)
-        // Retry cross-display placement because macOS often clamps window size to the source display on the first pass.
+        // Two-hop staging via main display if direct cross-display move fails (Snug TouchDesk PR #26),
+        // followed by retries because macOS clamps window size to source display on the first pass.
         var lastRect: CGRect?
-        for _ in 0..<4 {
+        for attempt in 0..<5 {
+            if attempt == 2, let current = lastRect,
+               abs(current.origin.x - targetFrame.origin.x) > 40 || abs(current.origin.y - targetFrame.origin.y) > 80 {
+                let mainBounds = CGDisplayBounds(CGMainDisplayID())
+                let stageFrame = CGRect(
+                    x: mainBounds.midX - min(current.width, mainBounds.width * 0.6) / 2,
+                    y: mainBounds.midY - min(current.height, mainBounds.height * 0.6) / 2,
+                    width: min(current.width, mainBounds.width * 0.6),
+                    height: min(current.height, mainBounds.height * 0.6)
+                )
+                applyAxFrame(axWindow, frame: stageFrame)
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             applyAxFrame(axWindow, frame: targetFrame)
             AXUIElementPerformAction(axWindow, kAXRaiseAction as CFString)
             AXUIElementSetAttributeValue(axWindow, kAXMainAttribute as CFString, kCFBooleanTrue)

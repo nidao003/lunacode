@@ -250,8 +250,9 @@ describe("LunaAgentTakeoverPanel", () => {
     await screen.getByRole("button", { name: "App 资源库与窗口" }).click();
     expect(onRefreshCatalog).toHaveBeenCalled();
     await screen.getByPlaceholder("搜应用或窗口（支持拼音如 bwl / wx / zd）").fill("bwl");
-    expect(screen.container.textContent).toContain("备忘录");
-    expect(screen.container.textContent).not.toContain("lunacode - Build");
+    const appLibrary = screen.container.querySelector('[data-luna-app-library="true"]');
+    expect(appLibrary?.textContent).toContain("备忘录");
+    expect(appLibrary?.textContent).not.toContain("lunacode - Build");
 
     await screen.getByRole("button", { name: "竖屏" }).click();
     expect(onSetVirtualDisplay).toHaveBeenCalledWith(

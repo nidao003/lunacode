@@ -48,7 +48,7 @@ public enum WindowThumbnailCapturer {
         guard CGPreflightScreenCaptureAccess(), !windows.isEmpty else {
             return []
         }
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else {
             return []
         }
         let scWindowById = Dictionary(uniqueKeysWithValues: content.windows.map { (String($0.windowID), $0) })
@@ -68,6 +68,7 @@ public enum WindowThumbnailCapturer {
             cfg.width = size.width
             cfg.height = size.height
             cfg.showsCursor = false
+            cfg.ignoreShadowsSingleWindow = true
             cfg.scalesToFit = true
             guard let cgImage = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) else {
                 continue

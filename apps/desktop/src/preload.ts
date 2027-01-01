@@ -649,6 +649,8 @@ contextBridge.exposeInMainWorld("lunaDesktopBridge", {
   getDeskHostStatus: () => ipcRenderer.invoke("luna:desk-get-status"),
   setDeskHostConfig: (config: unknown) => ipcRenderer.invoke("luna:desk-set-config", config),
   restartDeskHost: () => ipcRenderer.invoke("luna:desk-restart"),
+  deskPermissionAction: (payload: unknown) =>
+    ipcRenderer.invoke("luna:desk-permission-action", payload),
   respondDeskConsent: (payload: unknown) =>
     ipcRenderer.invoke("luna:desk-respond-consent", payload),
   syncDeskHostConnect: (payload: unknown) => ipcRenderer.invoke("luna:desk-sync-connect", payload),

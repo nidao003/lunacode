@@ -14,7 +14,6 @@ import {
 import {
   ArrowUpIcon,
   ChevronDownIcon,
-  ChevronUpIcon,
   ClipboardCopyIcon,
   CornerDownLeftIcon,
   EyeIcon,
@@ -84,8 +83,14 @@ interface TapRipple {
 
 interface LunaNativeWindow extends Window {
   __lunaNativeBridge?: boolean;
+  __lunaNativeFrameResizes?: boolean;
   __lunaKeyboardHeight?: number;
+  __lunaNativeImeOpen?: boolean;
   __lunaOnNativeKeyboard?: (height: number, duration: number) => void;
+  __lunaOnNativeLayout?: (height: number, imeActive: boolean) => void;
+  __lunaOnNativeImeClosed?: (openVirtualPad: boolean) => void;
+  __lunaNativeSendText?: (text: string, sendEnter: boolean) => void;
+  __lunaNativeSendKey?: (code: string, modifiers: ReadonlyArray<"ctrl" | "meta">) => void;
   __lunaMobileSafeInsets?: { readonly top?: number; readonly bottom?: number };
   SpeechRecognition?: new () => SpeechRecognitionInstance;
   webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -294,7 +299,6 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
   const inertiaRafRef = useRef<number | null>(null);
   const rippleSeqRef = useRef(0);
 
-  const [pillCollapsed, setPillCollapsed] = useState(false);
   const [sheet, setSheet] = useState<MobileSheet>("none");
   const [padSubMode, setPadSubMode] = useState<PadSubMode>("combo");
   const [deckRatio, setDeckRatio] = useState(0.48);
@@ -404,6 +408,12 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
   useEffect(() => {
     const win = window as LunaNativeWindow;
     const recomputeHeight = (nextNativeKb: number) => {
+      // When native React Native container already resizes the WebView frame via paddingBottom,
+      // 100dvh / 100% inside WebView is already the exact unobscured area above the keyboard.
+      if (win.__lunaNativeFrameResizes) {
+        setStageHeightPx(null);
+        return;
+      }
       const innerH = window.innerHeight;
       if (nextNativeKb === 0 && innerH > fullHeightRef.current) {
         fullHeightRef.current = innerH;
@@ -428,9 +438,18 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       recomputeHeight(currentNativeKb);
     };
 
+    win.__lunaOnNativeLayout = (h: number) => {
+      currentNativeKb = Math.max(0, Math.round(h));
+      setNativeKeyboardHeight(currentNativeKb);
+      recomputeHeight(currentNativeKb);
+    };
+
+    win.__lunaOnNativeImeClosed = (openVirtualPad: boolean) => {
+      setSheet(openVirtualPad ? "keyboard" : "none");
+    };
+
     const onViewportChange = () => {
       if (currentNativeKb === 0 && window.innerHeight > 0) {
-        // Orientation change updates baseline height cleanly.
         fullHeightRef.current = window.innerHeight;
       }
       recomputeHeight(currentNativeKb);
@@ -441,11 +460,39 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     window.visualViewport?.addEventListener("scroll", onViewportChange);
     return () => {
       delete win.__lunaOnNativeKeyboard;
+      delete win.__lunaOnNativeLayout;
+      delete win.__lunaOnNativeImeClosed;
       window.removeEventListener("resize", onViewportChange);
       window.visualViewport?.removeEventListener("resize", onViewportChange);
       window.visualViewport?.removeEventListener("scroll", onViewportChange);
     };
   }, []);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Bridges native Sharkode PhoneInputBar text and quick keys directly onto the WebRTC control channel.
+  useEffect(() => {
+    const win = window as LunaNativeWindow;
+    win.__lunaNativeSendText = (text: string, sendEnter: boolean) => {
+      const targetId = virtualDisplay?.fittedWindowId ?? selectedWindowId ?? undefined;
+      const ok = onSendTextInput(text, {
+        sendEnter,
+        ...(targetId ? { windowId: targetId } : {}),
+      });
+      setFeedback(
+        ok ? (sendEnter ? "已输入并回车" : "已输入到电脑") : "控制通道未就绪，请稍候重试",
+      );
+    };
+    win.__lunaNativeSendKey = (code: string, modifiers: ReadonlyArray<"ctrl" | "meta">) => {
+      const targetId = virtualDisplay?.fittedWindowId ?? selectedWindowId ?? undefined;
+      const winOpt = targetId ? { windowId: targetId } : {};
+      const modOpt = modifiers.length > 0 ? { modifiers } : {};
+      onSendControl({ type: "key.down", code, ...modOpt, ...winOpt });
+      onSendControl({ type: "key.up", code, ...modOpt, ...winOpt });
+    };
+    return () => {
+      delete win.__lunaNativeSendText;
+      delete win.__lunaNativeSendKey;
+    };
+  }, [onSendControl, onSendTextInput, selectedWindowId, virtualDisplay?.fittedWindowId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Attaches live WebRTC MediaStream to DOM video element and starts playback for iOS WKWebView.
   useEffect(() => {
@@ -932,8 +979,18 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
   };
 
   const openSheet = (next: MobileSheet) => {
+    const win = typeof window !== "undefined" ? (window as LunaNativeWindow) : null;
     if (next === "windows") {
       onRefreshCatalog();
+    }
+    if (win?.__lunaNativeBridge && win.ReactNativeWebView?.postMessage) {
+      if (next === "ime" && sheet !== "ime") {
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- ReactNativeWebView.postMessage accepts only a single string argument.
+        win.ReactNativeWebView.postMessage(JSON.stringify({ type: "desk.ime.open" }));
+      } else if (sheet === "ime" && next !== "ime") {
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- ReactNativeWebView.postMessage accepts only a single string argument.
+        win.ReactNativeWebView.postMessage(JSON.stringify({ type: "desk.ime.close" }));
+      }
     }
     setSheet((prev) => (prev === next ? "none" : next));
   };
@@ -1011,6 +1068,39 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       return a.appName.localeCompare(b.appName);
     });
 
+  // Group running windows by App (Snug TouchHomeView + TouchAppCard pattern).
+  const groupedAppCards = (() => {
+    const map = new Map<string, DeskCatalogWindow[]>();
+    for (const win of filteredCatalog) {
+      const bucket = map.get(win.appName);
+      if (bucket) bucket.push(win);
+      else map.set(win.appName, [win]);
+    }
+    const cards = Array.from(map.entries()).map(([appName, windows]) => ({
+      appName,
+      windows,
+      hasActive: windows.some((w) => w.windowId === activeTargetWindowId),
+      isPinned: pinnedApps.includes(appName),
+    }));
+    return cards.toSorted((a, b) => {
+      if (a.hasActive !== b.hasActive) return a.hasActive ? -1 : 1;
+      if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+      return 0;
+    });
+  })();
+
+  const activeWindowLabel = (() => {
+    if (isVirtualDisplayOn) {
+      const fitted = effectiveCatalog.find((w) => w.windowId === virtualDisplay?.fittedWindowId);
+      return fitted ? `${fitted.appName} · 适配屏` : "手机适配屏";
+    }
+    if (viewMode === "window" && activeTargetWindowId) {
+      const matched = effectiveCatalog.find((w) => w.windowId === activeTargetWindowId);
+      if (matched) return matched.appName;
+    }
+    return viewMode === "multi" ? "多屏拼合" : "整块主屏幕";
+  })();
+
   const filteredAgentWindows = device.windows.filter((win) =>
     matchesDeskWindowQuery({ appName: win.appName, windowTitle: win.windowTitle }, windowQuery),
   );
@@ -1032,41 +1122,35 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         height: stageHeightPx !== null ? `${stageHeightPx}px` : "100dvh",
       }}
     >
-      {/* Slim Top Header when split deck is open (keeps video unobstructed in upper half) */}
-      {isSplitOpen ? (
+      {/* Sharkode Flex Top Bar: always unobstructed in normal flow; collapses cleanly during PhoneInputBar IME mode */}
+      {sheet !== "ime" ? (
         <div
-          className="flex shrink-0 items-center justify-between gap-1.5 border-b border-white/10 bg-card/95 px-2.5 pb-1.5 backdrop-blur-xl"
+          className="flex shrink-0 items-center justify-between gap-1.5 border-b border-border/60 bg-card/95 px-2.5 pb-1.5 backdrop-blur-xl"
           style={{ paddingTop: `calc(${topInsetCss} + 4px)` }}
         >
-          <div className="flex min-w-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-label="App 资源库与窗口"
+            onClick={() => openSheet("windows")}
+            className={`flex h-8 min-w-0 max-w-[46%] items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium active:opacity-80 ${
+              sheet === "windows"
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-secondary/80 text-foreground"
+            }`}
+          >
             <span className={`size-2 shrink-0 rounded-full ${statusDotClass}`} />
-            <span className="max-w-[96px] truncate text-xs font-semibold text-foreground">
-              {device.label}
-            </span>
-            {isVirtualDisplayOn ? (
-              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary">
-                适配屏
-              </span>
-            ) : null}
-            <span className="hidden font-mono text-3xs text-muted-foreground sm:inline">
-              {connLabel}
-              {stats.rttMs !== null ? ` ${stats.rttMs}ms` : ""}
-            </span>
-          </div>
+            <span className="truncate">{activeWindowLabel}</span>
+            <ChevronDownIcon className="size-3 shrink-0 opacity-75" />
+          </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               aria-label="手机输入法"
               onClick={() => openSheet("ime")}
-              className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-2xs font-medium ${
-                sheet === "ime"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-foreground active:opacity-80"
-              }`}
+              className="flex size-8 items-center justify-center rounded-full bg-secondary text-foreground active:opacity-80"
             >
               <TypeIcon className="size-3.5" />
-              <span>输入法</span>
             </button>
             <button
               type="button"
@@ -1082,18 +1166,6 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
             </button>
             <button
               type="button"
-              aria-label="App 资源库与窗口"
-              onClick={() => openSheet("windows")}
-              className={`relative flex size-8 items-center justify-center rounded-full ${
-                sheet === "windows"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-foreground active:opacity-80"
-              }`}
-            >
-              <LayoutGridIcon className="size-3.5" />
-            </button>
-            <button
-              type="button"
               aria-label="手机适配屏"
               onClick={() => handleTogglePhoneVirtualDisplay()}
               className={`flex size-8 items-center justify-center rounded-full ${
@@ -1103,6 +1175,18 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
               }`}
             >
               <SmartphoneIcon className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              aria-label="传送附件"
+              onClick={() => openSheet("files")}
+              className={`flex size-8 items-center justify-center rounded-full ${
+                sheet === "files"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-secondary text-foreground active:opacity-80"
+              }`}
+            >
+              <PaperclipIcon className="size-3.5" />
             </button>
             <button
               type="button"
@@ -1126,12 +1210,58 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
             </button>
           </div>
         </div>
+      ) : (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 bg-black/95 px-3 pb-1"
+          style={{ paddingTop: `calc(${topInsetCss} + 2px)` }}
+        >
+          <span className="truncate text-2xs text-white/75">
+            {device.label} · {activeWindowLabel}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSheet("none")}
+            className="rounded-full bg-white/12 px-2.5 py-0.5 text-2xs font-medium text-white"
+          >
+            完成输入
+          </button>
+        </div>
+      )}
+
+      {/* Approval banner in flex flow (never covers remote screen) */}
+      {topApproval && sheet !== "ime" ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-warning/40 bg-warning-surface px-3 py-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <div className="truncate font-semibold text-foreground">
+              待审批：{topApproval.appName}
+            </div>
+            <div className="truncate text-2xs text-muted-foreground">
+              {topApproval.windowTitle || `窗口 #${topApproval.windowId}`}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="destructive"
+              onClick={() => handleApproval(topApproval, "reject")}
+            >
+              拒绝
+            </Button>
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => handleApproval(topApproval, "approve")}
+            >
+              批准
+            </Button>
+          </div>
+        </div>
       ) : null}
 
-      {/* Upper Remote Video Stage (Sharkode Split Architecture: automatically shrinks cleanly above keyboard/IME) */}
+      {/* Upper Remote Video Stage (Sharkode Split Architecture: zero overlap with top bar or bottom deck!) */}
       <div
         ref={videoContainerRef}
-        className="relative flex min-h-[120px] flex-1 items-center justify-center overflow-hidden bg-black touch-none"
+        className="relative flex min-h-[120px] flex-1 items-center justify-center overflow-hidden bg-gradient-to-b from-background/20 via-black to-background/20 touch-none"
       >
         <video
           ref={videoRef}
@@ -1437,211 +1567,50 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
           </div>
         ) : null}
 
-        {/* Fullscreen Floating Top Pill (only when split deck is closed) */}
-        {!isSplitOpen ? (
-          <div
-            className="pointer-events-none absolute inset-x-0 z-30 flex flex-col items-center gap-2 px-2"
-            style={{ top: `calc(${topInsetCss} + 6px)` }}
-          >
-            {pillCollapsed ? (
-              <button
-                type="button"
-                aria-label="展开控制栏"
-                onClick={() => setPillCollapsed(false)}
-                className="pointer-events-auto flex h-9 items-center gap-2 rounded-full border border-border/80 bg-card/90 px-3 text-xs font-medium text-foreground shadow-2xl backdrop-blur-xl inset-shadow-control-highlight"
-              >
-                <span className={`size-2 rounded-full ${statusDotClass}`} />
-                <span className="max-w-[120px] truncate">{device.label}</span>
-                {isVirtualDisplayOn ? <SmartphoneIcon className="size-3.5 text-primary" /> : null}
-                {privacyVeil ? <EyeOffIcon className="size-3.5 text-primary" /> : null}
-                <span className="font-mono text-2xs text-muted-foreground">
-                  {connLabel}
-                  {stats.rttMs !== null ? ` ${stats.rttMs}ms` : ""}
-                </span>
-                <ChevronDownIcon className="size-3.5 text-muted-foreground" />
-              </button>
-            ) : (
-              <div className="pointer-events-auto flex max-w-[calc(100vw-16px)] items-center gap-1 overflow-x-auto rounded-full border border-border/80 bg-card/90 px-1.5 py-1 shadow-2xl backdrop-blur-xl inset-shadow-control-highlight">
-                <button
-                  type="button"
-                  aria-label="收起控制栏"
-                  onClick={() => setPillCollapsed(true)}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <ChevronUpIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="App 资源库与窗口"
-                  onClick={() => openSheet("windows")}
-                  className="relative flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <LayoutGridIcon className="size-4" />
-                  {device.windows.length > 0 ? (
-                    <span className="absolute right-1 top-1 flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-3xs font-semibold leading-4 text-primary-foreground">
-                      {pendingApprovals.length > 0
-                        ? pendingApprovals.length
-                        : device.windows.length}
-                    </span>
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  aria-label="手机输入法"
-                  onClick={() => openSheet("ime")}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <TypeIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="虚拟键盘与触控板"
-                  onClick={() => openSheet("keyboard")}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <KeyboardIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="手机适配屏"
-                  onClick={() => handleTogglePhoneVirtualDisplay()}
-                  className={`flex size-9 shrink-0 items-center justify-center rounded-full ${
-                    isVirtualDisplayOn
-                      ? "bg-primary text-primary-foreground"
-                      : "text-foreground active:bg-secondary"
-                  }`}
-                >
-                  <SmartphoneIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="传送附件"
-                  onClick={() => openSheet("files")}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <PaperclipIcon className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="更多设置"
-                  onClick={() => openSheet("more")}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-foreground active:bg-secondary"
-                >
-                  <SlidersHorizontalIcon className="size-4" />
-                </button>
-                <div className="mx-0.5 h-5 w-px shrink-0 bg-border" />
-                <button
-                  type="button"
-                  aria-label="断开连接"
-                  onClick={onDisconnect}
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive text-destructive-foreground active:opacity-80"
-                >
-                  <XIcon className="size-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Approval banner (Alma / Sharkode safety boundary: never auto-approves) */}
-            {topApproval ? (
-              <div className="pointer-events-auto flex w-full max-w-md flex-col gap-2 rounded-2xl border border-warning/50 bg-card/95 p-3 shadow-xl backdrop-blur-md">
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-semibold text-foreground">
-                    待审批：{topApproval.appName}
-                  </div>
-                  <div className="truncate text-2xs text-muted-foreground">
-                    {topApproval.windowTitle || `窗口 #${topApproval.windowId}`}
-                  </div>
-                  {topApproval.reason ? (
-                    <div className="text-2xs text-warning-foreground">{topApproval.reason}</div>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="xs"
-                    variant="outline"
-                    onClick={() => {
-                      setViewMode("window");
-                      onSelectWindow(topApproval);
-                    }}
-                  >
-                    看画面
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="destructive"
-                    onClick={() => handleApproval(topApproval, "reject")}
-                  >
-                    拒绝
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    onClick={() => handleApproval(topApproval, "approve")}
-                  >
-                    批准
-                  </Button>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Toast Feedback inside video top */}
+        {/* Toast Feedback inside video bottom */}
         {activeFeedback ? (
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="absolute bottom-3 left-1/2 z-30 max-w-[calc(100vw-32px)] -translate-x-1/2 truncate rounded-full border border-border bg-card/92 px-3 py-1 text-2xs text-foreground shadow-lg backdrop-blur-md"
+            className="absolute bottom-2 left-1/2 z-30 max-w-[calc(100vw-32px)] -translate-x-1/2 truncate rounded-full border border-border bg-card/92 px-3 py-1 text-2xs text-foreground shadow-lg backdrop-blur-md"
           >
             {activeFeedback}
           </button>
         ) : null}
-
-        {/* Fullscreen Bottom Quick Action Dock (Sharkode & Snug Home Pill) */}
-        {!isSplitOpen && !showOverlay ? (
-          <div
-            className="pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3"
-            style={{ bottom: `calc(${bottomInsetCss} + 4px)` }}
-          >
-            <div className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-border/80 bg-card/88 px-2 py-1.5 shadow-2xl backdrop-blur-xl">
-              <button
-                type="button"
-                onClick={() => openSheet("ime")}
-                className="flex h-8 items-center gap-1.5 rounded-full bg-primary px-3 text-2xs font-medium text-primary-foreground shadow-xs active:opacity-85"
-              >
-                <TypeIcon className="size-3.5" />
-                <span>打字</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openSheet("keyboard")}
-                className="flex h-8 items-center gap-1 rounded-full bg-secondary px-2.5 text-2xs font-medium text-foreground active:opacity-80"
-              >
-                <KeyboardIcon className="size-3.5" />
-                <span>键鼠</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openSheet("windows")}
-                className="flex h-8 items-center gap-1 rounded-full bg-secondary px-2.5 text-2xs font-medium text-foreground active:opacity-80"
-              >
-                <LayoutGridIcon className="size-3.5" />
-                <span>App</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTogglePhoneVirtualDisplay()}
-                className={`flex h-8 items-center gap-1 rounded-full px-2.5 text-2xs font-medium active:opacity-80 ${
-                  isVirtualDisplayOn ? "bg-primary/15 text-primary" : "bg-secondary text-foreground"
-                }`}
-              >
-                <SmartphoneIcon className="size-3.5" />
-                <span>{isVirtualDisplayOn ? "退出适配屏" : "适配屏"}</span>
-              </button>
-            </div>
-          </div>
-        ) : null}
       </div>
+
+      {/* Resting Bottom Dock in Flex Flow (NEVER overlaps the video!) */}
+      {!isSplitOpen ? (
+        <div
+          className="flex shrink-0 items-center justify-between gap-2 border-t border-border/60 bg-card/95 px-3 pt-2 backdrop-blur-xl"
+          style={{ paddingBottom: bottomInsetCss }}
+        >
+          <button
+            type="button"
+            onClick={() => openSheet("ime")}
+            className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground shadow-xs active:opacity-85"
+          >
+            <TypeIcon className="size-3.5" />
+            <span>手机输入法打字</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openSheet("keyboard")}
+            className="flex h-9 items-center gap-1 rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground active:opacity-80"
+          >
+            <KeyboardIcon className="size-3.5" />
+            <span>键鼠</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openSheet("windows")}
+            className="flex h-9 items-center gap-1 rounded-full border border-border bg-secondary px-3 text-xs font-medium text-foreground active:opacity-80"
+          >
+            <LayoutGridIcon className="size-3.5" />
+            <span>App</span>
+          </button>
+        </div>
+      ) : null}
 
       {/* Hidden pickers for Attachments sheet */}
       <input
@@ -1726,7 +1695,9 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       ) : null}
 
       {/* Lower Interactive Deck (in Flex Flow — NEVER covers the remote video above!) */}
-      {sheet === "ime" ? (
+      {/* When running inside iOS/Android native shell, native PhoneInputBar is rendered natively below WebView. */}
+      {sheet === "ime" &&
+      !(typeof window !== "undefined" && (window as LunaNativeWindow).__lunaNativeBridge) ? (
         <div
           className="flex shrink-0 flex-col gap-1.5 border-t border-border bg-card/98 px-2.5 pt-2 backdrop-blur-xl"
           style={{ paddingBottom: bottomInsetCss }}
@@ -2251,64 +2222,120 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
           {/* Scrollable Window / App List */}
           <div className="min-h-0 flex-1 overflow-y-auto pb-1">
             {windowsTab === "all" ? (
-              filteredCatalog.length === 0 ? (
+              groupedAppCards.length === 0 ? (
                 <div className="rounded-xl border border-border bg-secondary/30 p-4 text-center text-xs text-muted-foreground">
                   没有匹配的应用窗口
                 </div>
               ) : (
-                <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-secondary/35">
-                  {filteredCatalog.map((win) => {
-                    const isPinned = pinnedApps.includes(win.appName);
-                    const isActive = activeTargetWindowId === win.windowId;
-                    return (
-                      <div
-                        key={win.windowId}
-                        className={`flex items-center gap-2.5 px-3 py-2.5 ${
-                          isActive ? "bg-primary/10" : ""
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleSelectCatalogWindow(win)}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left active:opacity-75"
-                        >
-                          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-2xs font-semibold text-foreground">
-                            {getDeskAppMonogram(win.appId, win.appName)}
+                <div data-luna-app-library="true" className="flex flex-col gap-2.5">
+                  {groupedAppCards.map((card) => (
+                    <div
+                      key={card.appName}
+                      className="overflow-hidden rounded-2xl border border-border bg-secondary/35"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b border-border/80 bg-card/75 px-3 py-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex size-7 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-3xs font-semibold text-foreground">
+                            {getDeskAppMonogram(card.windows[0]?.appId ?? "generic", card.appName)}
                           </span>
-                          <div className="min-w-0 flex-1">
+                          <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span className="truncate text-xs font-semibold text-foreground">
-                                {win.appName}
+                                {card.appName}
                               </span>
-                              {win.isAgent ? (
-                                <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary">
-                                  AI
-                                </span>
-                              ) : null}
-                              {isActive ? (
-                                <span className="shrink-0 rounded-full bg-success/15 px-1.5 py-0.5 text-3xs font-medium text-success-foreground">
-                                  当前
+                              {card.hasActive ? (
+                                <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0 text-3xs font-medium text-primary">
+                                  当前 App
                                 </span>
                               ) : null}
                             </div>
-                            <div className="truncate text-2xs text-muted-foreground">
-                              {win.windowTitle || `窗口 #${win.windowId}`}
+                            <div className="text-3xs text-muted-foreground">
+                              {card.windows.length} 个窗口
                             </div>
                           </div>
-                        </button>
+                        </div>
                         <button
                           type="button"
-                          aria-label={isPinned ? "取消置顶" : "置顶应用"}
-                          onClick={() => togglePinnedApp(win.appName)}
-                          className={`flex size-8 shrink-0 items-center justify-center rounded-full ${
-                            isPinned ? "text-primary" : "text-muted-foreground"
+                          aria-label={card.isPinned ? "取消置顶" : "置顶应用"}
+                          onClick={() => togglePinnedApp(card.appName)}
+                          className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-3xs font-medium ${
+                            card.isPinned
+                              ? "bg-primary/15 text-primary"
+                              : "bg-secondary text-muted-foreground"
                           }`}
                         >
-                          <PinIcon className="size-3.5" />
+                          <PinIcon className="size-3" />
+                          <span>{card.isPinned ? "已置顶" : "置顶"}</span>
                         </button>
                       </div>
-                    );
-                  })}
+
+                      <div className="divide-y divide-border/70">
+                        {card.windows.map((win) => {
+                          const isActive = activeTargetWindowId === win.windowId;
+                          return (
+                            <div key={win.windowId} className={isActive ? "bg-primary/8" : ""}>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectCatalogWindow(win)}
+                                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left active:bg-secondary/60"
+                              >
+                                <span className="min-w-0 flex-1 truncate text-xs text-foreground">
+                                  {win.windowTitle || win.appName}
+                                </span>
+                                {isActive ? (
+                                  <span className="shrink-0 rounded-full bg-primary/15 px-2 py-0.5 text-3xs font-medium text-primary">
+                                    正在显示
+                                  </span>
+                                ) : win.isMinimized ? (
+                                  <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-3xs text-muted-foreground">
+                                    已最小化
+                                  </span>
+                                ) : null}
+                              </button>
+                              {isActive ? (
+                                <div className="flex items-center justify-between gap-2 border-t border-border/50 px-3 py-1.5">
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdjustWindowZoom("out", win.windowId)}
+                                      className="flex h-7 items-center gap-0.5 rounded-full border border-border bg-card px-2.5 text-3xs font-medium text-foreground"
+                                    >
+                                      <ZoomOutIcon className="size-3" />
+                                      <span>A−</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdjustWindowZoom("reset", win.windowId)}
+                                      className="h-7 rounded-full border border-border bg-card px-2.5 text-3xs text-muted-foreground"
+                                    >
+                                      默认
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onAdjustWindowZoom("in", win.windowId)}
+                                      className="flex h-7 items-center gap-0.5 rounded-full border border-border bg-card px-2.5 text-3xs font-medium text-foreground"
+                                    >
+                                      <ZoomInIcon className="size-3" />
+                                      <span>A+</span>
+                                    </button>
+                                  </div>
+                                  {isVirtualDisplayOn ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleTogglePhoneVirtualDisplay()}
+                                      className="h-7 rounded-full bg-secondary px-2.5 text-3xs font-medium text-foreground"
+                                    >
+                                      还原
+                                    </button>
+                                  ) : null}
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )
             ) : null}

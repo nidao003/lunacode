@@ -1,6 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useSearch } from "@tanstack/react-router";
-import { ChevronRightIcon, LockIcon, MonitorIcon, RefreshCwIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  FolderSearchIcon,
+  LockIcon,
+  MonitorIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -35,6 +43,25 @@ function canConnectDevice(globalEnabled: boolean, device: DeskDeviceSummary): bo
     device.state !== "no-permission" &&
     device.state !== "disabled"
   );
+}
+
+interface LocalDeskPermissionBridge {
+  readonly restartDeskHost?: () => Promise<unknown>;
+  readonly deskPermissionAction?: (payload: {
+    readonly action:
+      | "request-screen"
+      | "request-accessibility"
+      | "open-screen-settings"
+      | "open-accessibility-settings"
+      | "reveal-binary";
+  }) => Promise<boolean>;
+}
+
+function getLocalDeskPermissionBridge(): LocalDeskPermissionBridge | null {
+  if (typeof window === "undefined") return null;
+  const candidate = (window as { readonly lunaDesktopBridge?: LocalDeskPermissionBridge })
+    .lunaDesktopBridge;
+  return candidate?.deskPermissionAction ? candidate : null;
 }
 
 function postCloseToNativeHost() {
@@ -294,11 +321,19 @@ export function LunaDeskPage() {
               device={activeDevice}
               sessionId={desk.session?.sessionId ?? null}
               selectedWindowId={selectedWindowId}
+              catalogWindows={desk.catalogWindows}
               fileTransfer={desk.fileTransfer}
               lastActionResult={desk.lastActionResult}
               windowThumbnails={desk.windowThumbnails}
               onSetThumbnailsSubscribed={desk.setThumbnailsSubscribed}
               onSelectWindow={handleSelectWindow}
+              onSelectCatalogWindow={(win) => {
+                setSelectedWindowId(win.windowId);
+                desk.selectView("window", { windowId: win.windowId });
+              }}
+              onRefreshCatalog={desk.requestWindowsCatalog}
+              onSendTextInput={desk.sendTextInput}
+              onAdjustWindowZoom={desk.adjustWindowZoom}
               onSendControl={desk.sendControl}
               onSendFile={desk.sendFileToWindow}
               onCancelFileTransfer={desk.cancelFileTransfer}
@@ -311,6 +346,16 @@ export function LunaDeskPage() {
   }
 
   const devices = data?.devices ?? [];
+  const localPermissionBridge = getLocalDeskPermissionBridge();
+  const selfDeviceMissingPerms =
+    localPermissionBridge && currentDeviceId
+      ? (devices.find(
+          (d) =>
+            isCurrentDeskDevice(d.environmentId, currentDeviceId) &&
+            d.deskEnabled &&
+            (!d.permScreen || !d.permAccessibility),
+        ) ?? null)
+      : null;
   const onlineReadyCount = devices.filter((d) =>
     canConnectDevice(Boolean(data?.globalEnabled), d),
   ).length;
@@ -369,6 +414,80 @@ export function LunaDeskPage() {
           </Button>
         </div>
       </header>
+
+      {selfDeviceMissingPerms && localPermissionBridge ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning/45 bg-warning-surface px-4 py-3 text-xs text-foreground shadow-composer">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
+            <div className="space-y-0.5">
+              <div className="font-semibold">
+                本机缺少{" "}
+                {[
+                  !selfDeviceMissingPerms.permScreen ? "屏幕录制" : null,
+                  !selfDeviceMissingPerms.permAccessibility ? "辅助功能" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" / ")}{" "}
+                权限，手机暂无法连接本机
+              </div>
+              <div className="text-2xs text-muted-foreground">
+                点击下方按钮打开系统设置勾选 <code>luna-desk-host</code>，勾选后点「重启
+                Helper」立即生效。
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {!selfDeviceMissingPerms.permScreen ? (
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() =>
+                  void localPermissionBridge.deskPermissionAction?.({ action: "request-screen" })
+                }
+              >
+                <ExternalLinkIcon className="size-3" />
+                授权屏幕录制
+              </Button>
+            ) : null}
+            {!selfDeviceMissingPerms.permAccessibility ? (
+              <Button
+                size="xs"
+                variant="default"
+                onClick={() =>
+                  void localPermissionBridge.deskPermissionAction?.({
+                    action: "request-accessibility",
+                  })
+                }
+              >
+                <ExternalLinkIcon className="size-3" />
+                授权辅助功能
+              </Button>
+            ) : null}
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                void localPermissionBridge.deskPermissionAction?.({ action: "reveal-binary" })
+              }
+            >
+              <FolderSearchIcon className="size-3" />
+              定位 Helper
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                void localPermissionBridge.restartDeskHost?.().finally(() => {
+                  window.setTimeout(() => void loadDevices(), 1200);
+                });
+              }}
+            >
+              <RefreshCwIcon className="size-3" />
+              重启 Helper
+            </Button>
+          </div>
+        </div>
+      ) : null}
 
       {data && !data.globalEnabled ? (
         <div className="rounded-xl border border-warning/40 bg-warning-surface px-4 py-3 text-xs text-foreground">

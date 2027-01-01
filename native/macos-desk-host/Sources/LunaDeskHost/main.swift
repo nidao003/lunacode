@@ -82,11 +82,38 @@ let ipcServer = LocalIpcServer(socketPath: ipcSocketPath) { raw in
         if let data = try? encoder.encode(snap),
            var obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
             obj["connectConfigured"] = runtime.isConnectConfigured()
+            obj["pid"] = Int(getpid())
             if let merged = try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys]),
                let json = String(data: merged, encoding: .utf8) {
                 return json
             }
         }
+    case "request-permission":
+        let target = (cmdObj?["target"] as? String) ?? "screen"
+        DispatchQueue.main.async {
+            if target == "accessibility" {
+                TCCProbe.requestAccessibility()
+            } else {
+                _ = TCCProbe.requestScreenRecording()
+            }
+        }
+        return "{\"ok\":true,\"target\":\"\(target)\"}"
+    case "open-permission-settings":
+        let target = (cmdObj?["target"] as? String) ?? "screen"
+        DispatchQueue.main.async {
+            if target == "accessibility" {
+                TCCProbe.openAccessibilitySettings()
+            } else {
+                TCCProbe.openScreenRecordingSettings()
+            }
+        }
+        return "{\"ok\":true,\"target\":\"\(target)\"}"
+    case "shutdown":
+        runtime.stopActiveSession(reason: "ipc_shutdown")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            exit(0)
+        }
+        return "{\"ok\":true,\"shuttingDown\":true}"
     case "set-enabled":
         let enabled = (cmdObj?["enabled"] as? Bool) ?? false
         let snap = stateMachine.update(deskEnabled: enabled)

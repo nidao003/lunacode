@@ -106,6 +106,7 @@ import {
 import { getLunaRtkStatusIpc, initLunaRtkGlobalIpc } from "../lunacode/rtkHelper.ts";
 import { setLunaAuthUrlIpc } from "../lunacode/authOriginBridge.ts";
 import {
+  deskPermissionActionIpc,
   getLunaDeskHostStatusIpc,
   respondLunaDeskConsentIpc,
   restartLunaDeskHostIpc,
@@ -229,6 +230,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getLunaDeskHostStatusIpc);
   yield* ipc.handle(setLunaDeskHostConfigIpc);
   yield* ipc.handle(restartLunaDeskHostIpc);
+  yield* ipc.handle(deskPermissionActionIpc);
   yield* ipc.handle(respondLunaDeskConsentIpc);
   yield* ipc.handle(syncLunaDeskHostConnectIpc);
 });

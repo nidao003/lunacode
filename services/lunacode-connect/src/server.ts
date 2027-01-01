@@ -124,7 +124,7 @@ function serveHostedWebStatic(input: {
     rel.startsWith("assets/") && targetFile !== indexHtmlPath
       ? "public, max-age=31536000, immutable"
       : ext === ".html"
-        ? "no-cache"
+        ? "no-store, no-cache, must-revalidate"
         : "public, max-age=3600";
 
   const content = NodeFS.readFileSync(targetFile);

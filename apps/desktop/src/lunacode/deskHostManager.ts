@@ -23,6 +23,17 @@ const LUNA_DESK_SET_CONFIG_CHANNEL = "luna:desk-set-config";
 const LUNA_DESK_RESTART_CHANNEL = "luna:desk-restart";
 const LUNA_DESK_RESPOND_CONSENT_CHANNEL = "luna:desk-respond-consent";
 const LUNA_DESK_SYNC_CONNECT_CHANNEL = "luna:desk-sync-connect";
+const LUNA_DESK_PERMISSION_ACTION_CHANNEL = "luna:desk-permission-action";
+
+export const LunaDeskPermissionActionPayloadSchema = Schema.Struct({
+  action: Schema.Literals([
+    "request-screen",
+    "request-accessibility",
+    "open-screen-settings",
+    "open-accessibility-settings",
+    "reveal-binary",
+  ]),
+});
 
 export const LunaDeskHostConfigSchema = Schema.Struct({
   enabled: Schema.Boolean,
@@ -381,32 +392,131 @@ export const setLunaDeskHostConfigIpc = makeIpcMethod({
   }),
 });
 
+function kickstartLaunchAgentIfPresent(launchAgentPath: string): void {
+  if (!NodeFS.existsSync(launchAgentPath)) return;
+  const uid = typeof process.getuid === "function" ? process.getuid() : null;
+  if (uid === null) return;
+  try {
+    NodeChildProcess.execFileSync(
+      "launchctl",
+      ["kickstart", "-k", `gui/${uid}/${DESK_LAUNCH_AGENT_LABEL}`],
+      { stdio: "ignore", timeout: 3000 },
+    );
+  } catch {
+    // Fall through to managed spawn when LaunchAgent is not bootstrapped.
+  }
+}
+
 export const restartLunaDeskHostIpc = makeIpcMethod({
   channel: LUNA_DESK_RESTART_CHANNEL,
   payload: Schema.Void,
   result: LunaDeskHostStatusSchema,
   handler: Effect.fn("desktop.ipc.lunacode.deskRestart")(function* () {
     const platform = yield* HostProcess.Platform;
-    return yield* Effect.promise(async () => {
-      const paths = resolveDeskHostPaths();
-      const config = await readDeskHostConfig(paths.configPath);
-      const binaryPath = findDeskHostBinary(platform);
-      if (managedChild) {
-        managedChild.kill("SIGTERM");
-        managedChild = null;
+    const paths = resolveDeskHostPaths();
+    const config = yield* Effect.promise(() => readDeskHostConfig(paths.configPath));
+    const binaryPath = findDeskHostBinary(platform);
+
+    // Ask any running helper (including externally started or LaunchAgent instances) to exit cleanly.
+    yield* Effect.promise(() => queryHostSocket(paths.socketPath, { cmd: "shutdown" }));
+    if (managedChild) {
+      managedChild.kill("SIGTERM");
+      managedChild = null;
+    }
+
+    if (platform === "darwin") {
+      if (config.launchAgentEnabled) {
+        kickstartLaunchAgentIfPresent(paths.launchAgentPath);
       }
-      if (platform === "darwin" && binaryPath && config.enabled) {
-        await ensureDeskHostRunning(
-          binaryPath,
-          paths.socketPath,
-          true,
-          config.terminalLogTailEnabled,
+      // Wait briefly for the previous process to exit and release its lock/socket.
+      yield* Effect.sleep("450 millis");
+      if (binaryPath && config.enabled) {
+        yield* Effect.promise(() =>
+          ensureDeskHostRunning(binaryPath, paths.socketPath, true, config.terminalLogTailEnabled),
         );
+        yield* Effect.sleep("300 millis");
         if (cachedConnectPayload !== null) {
-          await syncCachedConnectWithRetry(paths.socketPath);
+          yield* Effect.promise(() => syncCachedConnectWithRetry(paths.socketPath));
         }
       }
-      return readCurrentDeskHostStatus(platform);
+    }
+    return yield* Effect.promise(() => readCurrentDeskHostStatus(platform));
+  }),
+});
+
+export const deskPermissionActionIpc = makeIpcMethod({
+  channel: LUNA_DESK_PERMISSION_ACTION_CHANNEL,
+  payload: LunaDeskPermissionActionPayloadSchema,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.lunacode.deskPermissionAction")(function* (payload) {
+    const platform = yield* HostProcess.Platform;
+    return yield* Effect.promise(async () => {
+      if (platform !== "darwin") return false;
+      const paths = resolveDeskHostPaths();
+      const binaryPath = findDeskHostBinary(platform);
+
+      if (payload.action === "reveal-binary") {
+        if (!binaryPath) return false;
+        Electron.shell.showItemInFolder(binaryPath);
+        return true;
+      }
+
+      if (payload.action === "request-screen") {
+        const config = await readDeskHostConfig(paths.configPath);
+        if (binaryPath) {
+          await ensureDeskHostRunning(
+            binaryPath,
+            paths.socketPath,
+            config.enabled,
+            config.terminalLogTailEnabled,
+          );
+        }
+        await queryHostSocket(paths.socketPath, { cmd: "request-permission", target: "screen" });
+        await Electron.shell
+          .openExternal(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+          )
+          .catch(() => undefined);
+        return true;
+      }
+
+      if (payload.action === "request-accessibility") {
+        const config = await readDeskHostConfig(paths.configPath);
+        if (binaryPath) {
+          await ensureDeskHostRunning(
+            binaryPath,
+            paths.socketPath,
+            config.enabled,
+            config.terminalLogTailEnabled,
+          );
+        }
+        await queryHostSocket(paths.socketPath, {
+          cmd: "request-permission",
+          target: "accessibility",
+        });
+        await Electron.shell
+          .openExternal(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+          )
+          .catch(() => undefined);
+        return true;
+      }
+
+      if (payload.action === "open-screen-settings") {
+        await Electron.shell.openExternal(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+        );
+        return true;
+      }
+
+      if (payload.action === "open-accessibility-settings") {
+        await Electron.shell.openExternal(
+          "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+        );
+        return true;
+      }
+
+      return false;
     });
   }),
 });

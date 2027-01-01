@@ -1,3 +1,10 @@
+import {
+  CheckCircle2Icon,
+  ExternalLinkIcon,
+  FolderSearchIcon,
+  RefreshCwIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { SettingsGroup } from "~/components/settings/SettingsGroup";
@@ -34,10 +41,20 @@ interface DeskHostStatus {
   readonly logPath: string;
 }
 
+type DeskPermissionAction =
+  | "request-screen"
+  | "request-accessibility"
+  | "open-screen-settings"
+  | "open-accessibility-settings"
+  | "reveal-binary";
+
 interface DeskBridge {
   readonly getDeskHostStatus?: () => Promise<DeskHostStatus>;
   readonly setDeskHostConfig?: (config: DeskHostConfig) => Promise<DeskHostStatus>;
   readonly restartDeskHost?: () => Promise<DeskHostStatus>;
+  readonly deskPermissionAction?: (payload: {
+    readonly action: DeskPermissionAction;
+  }) => Promise<boolean>;
   readonly respondDeskConsent?: (payload: {
     readonly title: string;
     readonly detail: string;
@@ -63,9 +80,9 @@ export function LunaDeskSettingsCard() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const refresh = async () => {
-    const bridge = getDeskBridge();
-    if (!bridge?.getDeskHostStatus) return;
-    const next = await bridge.getDeskHostStatus().catch(() => null);
+    const activeBridge = getDeskBridge();
+    if (!activeBridge?.getDeskHostStatus) return;
+    const next = await activeBridge.getDeskHostStatus().catch(() => null);
     setStatus(next);
     const entries = await fetchDeskAudit().catch(() => []);
     setAudit(entries.slice(0, 8));
@@ -74,9 +91,9 @@ export function LunaDeskSettingsCard() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads native macOS desk-host IPC status on mount.
   useEffect(() => {
     let active = true;
-    const bridge = getDeskBridge();
-    if (!bridge?.getDeskHostStatus) return;
-    void bridge
+    const activeBridge = getDeskBridge();
+    if (!activeBridge?.getDeskHostStatus) return;
+    void activeBridge
       .getDeskHostStatus()
       .catch(() => null)
       .then((next) => {
@@ -92,7 +109,36 @@ export function LunaDeskSettingsCard() {
     };
   }, []);
 
+  const needsPermissionSetup = Boolean(
+    status?.supported && (!status.permScreen || !status.permAccessibility),
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Polls macOS TCC permission state every 2.5s while onboarding permissions are still missing, stopping once granted.
+  useEffect(() => {
+    if (!needsPermissionSetup) return;
+    const activeBridge = getDeskBridge();
+    if (!activeBridge?.getDeskHostStatus) return;
+    const timer = window.setInterval(() => {
+      void activeBridge
+        .getDeskHostStatus?.()
+        .then((next) => {
+          if (next) setStatus(next);
+        })
+        .catch(() => undefined);
+    }, 2_500);
+    return () => window.clearInterval(timer);
+  }, [needsPermissionSetup]);
+
   const bridge = getDeskBridge();
+
+  const runPermissionAction = async (action: DeskPermissionAction, hint: string) => {
+    if (!bridge?.deskPermissionAction) return;
+    await bridge.deskPermissionAction({ action }).catch(() => false);
+    setFeedback(hint);
+    window.setTimeout(() => {
+      void refresh();
+    }, 800);
+  };
 
   const updateConfig = async (
     patch: Partial<DeskHostConfig>,
@@ -135,7 +181,11 @@ export function LunaDeskSettingsCard() {
           .catch(() => undefined);
       }
     }
-    setFeedback("已保存本机远程桌面配置。");
+    setFeedback(
+      next.config.enabled && (!next.permScreen || !next.permAccessibility)
+        ? "已保存配置。请按上方权限向导授予「屏幕录制 / 辅助功能」并重启 Helper。"
+        : "已保存本机远程桌面配置。",
+    );
   };
 
   const handleRestartHelper = async () => {
@@ -199,6 +249,146 @@ export function LunaDeskSettingsCard() {
               辅助功能：
               {status.permAccessibility ? "已授权" : "缺失"}
             </div>
+
+            {needsPermissionSetup ? (
+              <div className="space-y-3 rounded-xl border border-warning/45 bg-warning-surface p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+                    <ShieldAlertIcon className="size-4 text-warning-foreground" />
+                    <span>
+                      需要授予 macOS 系统权限（还差{" "}
+                      {Number(!status.permScreen) + Number(!status.permAccessibility)} 项）
+                    </span>
+                  </div>
+                  <span className="text-3xs text-muted-foreground">每 2.5 秒自动检测状态</span>
+                </div>
+
+                <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 font-medium text-foreground">
+                        {status.permScreen ? (
+                          <CheckCircle2Icon className="size-3.5 text-success-foreground" />
+                        ) : (
+                          <ShieldAlertIcon className="size-3.5 text-warning-foreground" />
+                        )}
+                        <span>1. 屏幕录制</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0 text-3xs ${
+                            status.permScreen
+                              ? "bg-success/15 text-success-foreground"
+                              : "bg-warning/15 text-warning-foreground"
+                          }`}
+                        >
+                          {status.permScreen ? "已授权" : "待授权"}
+                        </span>
+                      </div>
+                      <p className="text-2xs text-muted-foreground">
+                        用于实时采集 Mac 屏幕与识别运行中的窗口。
+                      </p>
+                    </div>
+                    {!status.permScreen ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() =>
+                            void runPermissionAction(
+                              "request-screen",
+                              "已触发系统授权并打开「屏幕录制」设置。勾选 luna-desk-host 后请点击「重启 Helper 生效」。",
+                            )
+                          }
+                        >
+                          <ExternalLinkIcon className="size-3" />
+                          请求授权并打开设置
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            void runPermissionAction(
+                              "reveal-binary",
+                              "已在 Finder 中高亮 luna-desk-host，可直接将其拖入系统设置的「屏幕录制」列表并勾选。",
+                            )
+                          }
+                        >
+                          <FolderSearchIcon className="size-3" />
+                          定位可执行文件
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex items-center gap-1.5 font-medium text-foreground">
+                        {status.permAccessibility ? (
+                          <CheckCircle2Icon className="size-3.5 text-success-foreground" />
+                        ) : (
+                          <ShieldAlertIcon className="size-3.5 text-warning-foreground" />
+                        )}
+                        <span>2. 辅助功能</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0 text-3xs ${
+                            status.permAccessibility
+                              ? "bg-success/15 text-success-foreground"
+                              : "bg-warning/15 text-warning-foreground"
+                          }`}
+                        >
+                          {status.permAccessibility ? "已授权" : "待授权"}
+                        </span>
+                      </div>
+                      <p className="text-2xs text-muted-foreground">
+                        用于远程鼠标点击、中文输入法上屏、手机适配屏窗口铺满与无损归位。
+                      </p>
+                    </div>
+                    {!status.permAccessibility ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() =>
+                            void runPermissionAction(
+                              "request-accessibility",
+                              "已触发辅助功能授权并打开系统设置，勾选 luna-desk-host 后即可生效。",
+                            )
+                          }
+                        >
+                          <ExternalLinkIcon className="size-3" />
+                          请求授权并打开设置
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          onClick={() =>
+                            void runPermissionAction(
+                              "reveal-binary",
+                              "已在 Finder 中高亮 luna-desk-host，可直接将其拖入系统设置的「辅助功能」列表并勾选。",
+                            )
+                          }
+                        >
+                          <FolderSearchIcon className="size-3" />
+                          定位可执行文件
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
+                  <span>
+                    若系统设置列表中未自动出现条目，请点「定位可执行文件」将{" "}
+                    <code>luna-desk-host</code> 拖入列表勾选；勾选屏幕录制后需重启 Helper 生效。
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button size="xs" variant="default" onClick={() => void handleRestartHelper()}>
+                      <RefreshCwIcon className="size-3" />
+                      我已勾选，重启 Helper 生效
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
             <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"

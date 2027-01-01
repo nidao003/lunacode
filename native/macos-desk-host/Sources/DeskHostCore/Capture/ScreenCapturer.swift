@@ -140,6 +140,8 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
             displayCount: 1
         )
         let config = makeStreamConfig(width: width, height: height, preset: preset, capturesAudio: capturesAudio)
+        config.ignoreShadowsSingleWindow = true
+        config.scalesToFit = true
         try await startOrUpdate(filter: filter, config: config)
     }
 

@@ -18,36 +18,127 @@ public final class WindowRegistry: @unchecked Sendable {
         self.registry = registry
     }
 
+    private static let axGetWindowID: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError)? = {
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_AXUIElementGetWindow") else { return nil }
+        return unsafeBitCast(sym, to: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self)
+    }()
+
+    private static func axWindowId(_ element: AXUIElement) -> CGWindowID? {
+        var wid: CGWindowID = 0
+        guard let fn = axGetWindowID, fn(element, &wid) == .success, wid != 0 else { return nil }
+        return wid
+    }
+
+    private static func isStandardAxWindow(_ element: AXUIElement) -> Bool {
+        guard let subrole = stringAttr(element, kAXSubroleAttribute as String) else { return false }
+        return subrole == (kAXStandardWindowSubrole as String)
+    }
+
+    /// Enumerates real user-facing standard windows ordered front-to-back (absorbing Sharkode & Snug filtering),
+    /// rejecting background helper shells, non-zero layers, and untitled Electron/Chromium blank backing surfaces.
     public func enumerateWindows() async -> [DeskWindowInfo] {
         guard CGPreflightScreenCaptureAccess() else {
             return []
         }
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) else {
+        guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else {
             return []
         }
         let primaryDisplayId = content.displays.first.map { String($0.displayID) }
 
-        return content.windows.compactMap { win in
-            guard let app = win.owningApplication else { return nil }
+        // Read WindowServer z-order & alpha for layer-0 windows (exact Snug frontToBack + Sharkode filter).
+        let cgList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        var zOrderById: [CGWindowID: Int] = [:]
+        var visibleAlphaIds = Set<CGWindowID>()
+        for (idx, info) in cgList.enumerated() {
+            guard (info[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let wid = (info[kCGWindowNumber as String] as? NSNumber)?.uint32Value else { continue }
+            zOrderById[wid] = idx
+            let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+            if alpha > 0.01 {
+                visibleAlphaIds.insert(wid)
+            }
+        }
+
+        let axTrusted = AXIsProcessTrusted()
+        var axStandardByPid: [Int32: (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String])] = [:]
+
+        func inspectAxForPid(_ pid: Int32) -> (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String]) {
+            if let cached = axStandardByPid[pid] { return cached }
+            var ids = Set<CGWindowID>()
+            var minimizedIds = Set<CGWindowID>()
+            var titles: [CGWindowID: String] = [:]
+            if axTrusted {
+                let appEl = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(appEl, 0.2)
+                var ref: CFTypeRef?
+                if AXUIElementCopyAttributeValue(appEl, kAXWindowsAttribute as CFString, &ref) == .success,
+                   let wins = ref as? [AXUIElement] {
+                    for el in wins where Self.isStandardAxWindow(el) {
+                        if let wid = Self.axWindowId(el) {
+                            ids.insert(wid)
+                            if let t = Self.stringAttr(el, kAXTitleAttribute as String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                               !t.isEmpty {
+                                titles[wid] = t
+                            }
+                            var minRef: CFTypeRef?
+                            if AXUIElementCopyAttributeValue(el, kAXMinimizedAttribute as CFString, &minRef) == .success,
+                               (minRef as? Bool) == true {
+                                minimizedIds.insert(wid)
+                            }
+                        }
+                    }
+                }
+            }
+            let entry = (ids: ids, minimizedIds: minimizedIds, titles: titles)
+            axStandardByPid[pid] = entry
+            return entry
+        }
+
+        var collected: [(zOrder: Int, info: DeskWindowInfo)] = []
+        for win in content.windows {
+            guard win.windowLayer == 0,
+                  win.frame.width >= 160,
+                  win.frame.height >= 100,
+                  let app = win.owningApplication else {
+                continue
+            }
             let appName = app.applicationName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = (win.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !appName.isEmpty, win.frame.width >= 120, win.frame.height >= 80 else {
-                return nil
-            }
-            // Skip our own host overlay windows to prevent capture recursion.
+            guard !appName.isEmpty else { continue }
             if app.bundleIdentifier == "com.nidao003.lunacode.deskhost" {
-                return nil
+                continue
             }
-            let adapter = registry.resolve(bundleId: app.bundleIdentifier, appName: appName, title: title)
+            guard let runningApp = NSRunningApplication(processIdentifier: app.processID),
+                  runningApp.activationPolicy == .regular else {
+                continue
+            }
+            guard visibleAlphaIds.contains(win.windowID) else { continue }
+
+            let rawTitle = (win.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let axInfo = inspectAxForPid(app.processID)
+            let isKnownStandardAx = axInfo.ids.contains(win.windowID)
+            let resolvedTitle = !rawTitle.isEmpty ? rawTitle : (axInfo.titles[win.windowID] ?? "")
+
+            // Drop Electron/Chromium ghost/blank backing windows (e.g. untitled white surface #1916).
+            if resolvedTitle.isEmpty && !isKnownStandardAx {
+                continue
+            }
+            if axTrusted && !axInfo.ids.isEmpty && !isKnownStandardAx && !win.isOnScreen {
+                continue
+            }
+            if resolvedTitle.isEmpty && !win.isOnScreen {
+                continue
+            }
+
+            let adapter = registry.resolve(bundleId: app.bundleIdentifier, appName: appName, title: resolvedTitle)
             let appId = adapter?.appId ?? .generic
-            let isMinimized = Self.checkWindowMinimized(processId: app.processID, windowTitle: title)
-            return DeskWindowInfo(
+            let isMinimized = axInfo.minimizedIds.contains(win.windowID)
+            let info = DeskWindowInfo(
                 windowId: String(win.windowID),
                 appId: appId,
                 appName: appName,
                 bundleId: app.bundleIdentifier,
                 processId: app.processID,
-                title: title,
+                title: resolvedTitle,
                 displayId: primaryDisplayId,
                 x: Double(win.frame.origin.x),
                 y: Double(win.frame.origin.y),
@@ -55,7 +146,16 @@ public final class WindowRegistry: @unchecked Sendable {
                 height: Double(win.frame.size.height),
                 isMinimized: isMinimized
             )
+            let zOrder = zOrderById[win.windowID] ?? Int.max
+            collected.append((zOrder: zOrder, info: info))
         }
+
+        return collected
+            .sorted { a, b in
+                if a.zOrder != b.zOrder { return a.zOrder < b.zOrder }
+                return a.info.appName.localizedCaseInsensitiveCompare(b.info.appName) == .orderedAscending
+            }
+            .map(\.info)
     }
 
     public func enumerateDisplays() async -> [DeskDisplayInfo] {

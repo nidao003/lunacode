@@ -1,9 +1,19 @@
 import type {
   DeskActionResultMessage,
+  DeskCatalogWindow,
   DeskControlMessage,
   DeskWindowThumbnailMessage,
 } from "@t3tools/shared/lunaDeskProtocol";
-import { LockIcon, MicIcon, MicOffIcon, PaperclipIcon } from "lucide-react";
+import {
+  LockIcon,
+  MicIcon,
+  MicOffIcon,
+  PaperclipIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
@@ -14,18 +24,26 @@ import {
   recordDeskAgentAudit,
   setDeskDeviceMuted,
 } from "./deskApi";
-import { getDeskAppMonogram, getWindowBadgeClasses } from "./deskUiMeta";
+import { getDeskAppMonogram, getWindowBadgeClasses, matchesDeskWindowQuery } from "./deskUiMeta";
 import type { DeskFileTransferState } from "./useLunaDeskSession";
 
 interface LunaAgentTakeoverPanelProps {
   readonly device: DeskDeviceSummary;
   readonly sessionId: string | null;
   readonly selectedWindowId: string | null;
+  readonly catalogWindows?: ReadonlyArray<DeskCatalogWindow>;
   readonly fileTransfer: DeskFileTransferState | null;
   readonly lastActionResult: DeskActionResultMessage | null;
   readonly windowThumbnails: Readonly<Record<string, DeskWindowThumbnailMessage>>;
   readonly onSetThumbnailsSubscribed: (enabled: boolean) => void;
   readonly onSelectWindow: (win: DeskRemoteWindow) => void;
+  readonly onSelectCatalogWindow?: (win: DeskCatalogWindow) => void;
+  readonly onRefreshCatalog?: () => boolean;
+  readonly onSendTextInput?: (
+    text: string,
+    options?: { readonly sendEnter?: boolean; readonly windowId?: string },
+  ) => boolean;
+  readonly onAdjustWindowZoom?: (direction: "in" | "out" | "reset", windowId?: string) => boolean;
   readonly onSendControl: (msg: DeskControlMessage) => boolean;
   readonly onSendFile: (input: {
     readonly windowId: string;
@@ -51,11 +69,16 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
     device,
     sessionId,
     selectedWindowId,
+    catalogWindows = [],
     fileTransfer,
     lastActionResult,
     windowThumbnails,
     onSetThumbnailsSubscribed,
     onSelectWindow,
+    onSelectCatalogWindow,
+    onRefreshCatalog,
+    onSendTextInput,
+    onAdjustWindowZoom,
     onSendControl,
     onSendFile,
     onCancelFileTransfer,
@@ -67,9 +90,12 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
   const [listening, setListening] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [windowViewStyle, setWindowViewStyle] = useState<"wall" | "list">("wall");
+  const [panelTab, setPanelTab] = useState<"agent" | "all">("agent");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
 
-  const shouldSubscribeThumbs = windowViewStyle === "wall" && device.windows.length > 0;
+  const shouldSubscribeThumbs =
+    panelTab === "agent" && windowViewStyle === "wall" && device.windows.length > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Synchronizes host thumbnail capture subscription with wall view visibility.
   useEffect(() => {
     onSetThumbnailsSubscribed(shouldSubscribeThumbs);
@@ -80,8 +106,28 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
 
   const selectedWindow =
     device.windows.find((w) => w.windowId === selectedWindowId) ?? device.windows[0] ?? null;
+  const selectedCatalogWindow = catalogWindows.find((w) => w.windowId === selectedWindowId) ?? null;
 
   const pendingApprovals = device.windows.filter((w) => w.state === "awaiting-approval");
+  const filteredCatalog = catalogWindows.filter((win) =>
+    matchesDeskWindowQuery(
+      {
+        appName: win.appName,
+        windowTitle: win.windowTitle,
+        ...(win.bundleId ? { bundleId: win.bundleId } : {}),
+      },
+      catalogQuery,
+    ),
+  );
+  const groupedCatalog = (() => {
+    const map = new Map<string, DeskCatalogWindow[]>();
+    for (const win of filteredCatalog) {
+      const bucket = map.get(win.appName);
+      if (bucket) bucket.push(win);
+      else map.set(win.appName, [win]);
+    }
+    return Array.from(map.entries()).map(([appName, windows]) => ({ appName, windows }));
+  })();
 
   const startVoiceDraft = () => {
     const ctor =
@@ -131,38 +177,54 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
   };
 
   const handleInjectText = () => {
-    if (!selectedWindow) {
-      setFeedback("请先选择一个目标 AI 窗口。");
-      return;
-    }
     const trimmed = draft.trim();
     if (!trimmed) return;
-    const sent = onSendControl({
-      type: "agent.inject",
-      payload: {
-        windowId: selectedWindow.windowId,
-        kind: "text",
-        text: trimmed,
-        sendAfterInject,
-      },
-    });
-    if (sessionId) {
-      void recordDeskAgentAudit(sessionId, {
-        event: "agent.injected",
-        appId: selectedWindow.appId,
-        injectionKind: "text",
-        charCount: trimmed.length,
-        sentEnter: sendAfterInject,
-      }).catch(() => undefined);
+    if (selectedWindow && (!selectedCatalogWindow || selectedCatalogWindow.isAgent)) {
+      const sent = onSendControl({
+        type: "agent.inject",
+        payload: {
+          windowId: selectedWindow.windowId,
+          kind: "text",
+          text: trimmed,
+          sendAfterInject,
+        },
+      });
+      if (sessionId) {
+        void recordDeskAgentAudit(sessionId, {
+          event: "agent.injected",
+          appId: selectedWindow.appId,
+          injectionKind: "text",
+          charCount: trimmed.length,
+          sentEnter: sendAfterInject,
+        }).catch(() => undefined);
+      }
+      setFeedback(
+        sent
+          ? sendAfterInject
+            ? "已发送注入并回车（本次单次生效）。"
+            : "已粘贴进目标窗口输入框（未自动发送，请确认后发送）。"
+          : "控制通道尚未连接，草稿已保留在本地。",
+      );
+      setSendAfterInject(false);
+      return;
     }
-    setFeedback(
-      sent
-        ? sendAfterInject
-          ? "已发送注入并回车（本次单次生效）。"
-          : "已粘贴进目标窗口输入框（未自动发送，请确认后发送）。"
-        : "控制通道尚未连接，草稿已保留在本地。",
-    );
-    setSendAfterInject(false);
+    if (onSendTextInput) {
+      const targetId = selectedCatalogWindow?.windowId ?? selectedWindowId ?? undefined;
+      const sent = onSendTextInput(trimmed, {
+        sendEnter: sendAfterInject,
+        ...(targetId ? { windowId: targetId } : {}),
+      });
+      setFeedback(
+        sent
+          ? sendAfterInject
+            ? "已发送到当前焦点并回车。"
+            : "已粘贴到目标窗口焦点。"
+          : "控制通道尚未连接，草稿已保留在本地。",
+      );
+      setSendAfterInject(false);
+      return;
+    }
+    setFeedback("请先选择一个目标窗口。");
   };
 
   const handleApprovalDecision = (win: DeskRemoteWindow, decision: "approve" | "reject") => {
@@ -309,36 +371,155 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-2xs font-medium text-muted-foreground">
-            可接手窗口（{device.windows.length}）
-          </div>
           <div className="flex items-center rounded-lg border border-border bg-secondary/60 p-0.5 text-2xs">
             <button
               type="button"
-              onClick={() => setWindowViewStyle("wall")}
+              onClick={() => setPanelTab("agent")}
               className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
-                windowViewStyle === "wall"
+                panelTab === "agent"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              缩略墙
+              AI 窗口（{device.windows.length}）
             </button>
             <button
               type="button"
-              onClick={() => setWindowViewStyle("list")}
+              onClick={() => {
+                setPanelTab("all");
+                onRefreshCatalog?.();
+              }}
               className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
-                windowViewStyle === "list"
+                panelTab === "all"
                   ? "bg-card text-foreground shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              列表
+              全部 App（{catalogWindows.length}）
             </button>
           </div>
+          {panelTab === "agent" ? (
+            <div className="flex items-center rounded-lg border border-border bg-secondary/60 p-0.5 text-2xs">
+              <button
+                type="button"
+                onClick={() => setWindowViewStyle("wall")}
+                className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                  windowViewStyle === "wall"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                缩略墙
+              </button>
+              <button
+                type="button"
+                onClick={() => setWindowViewStyle("list")}
+                className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                  windowViewStyle === "list"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                列表
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1">
+              {onAdjustWindowZoom ? (
+                <>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onAdjustWindowZoom("out", selectedWindowId ?? undefined)}
+                  >
+                    <ZoomOutIcon className="size-3" />
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => onAdjustWindowZoom("in", selectedWindowId ?? undefined)}
+                  >
+                    <ZoomInIcon className="size-3" />
+                  </Button>
+                </>
+              ) : null}
+              <Button size="xs" variant="outline" onClick={() => onRefreshCatalog?.()}>
+                <RefreshCwIcon className="size-3" />
+              </Button>
+            </div>
+          )}
         </div>
 
-        {device.windows.length === 0 ? (
+        {panelTab === "all" ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1">
+              <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
+              <input
+                type="text"
+                value={catalogQuery}
+                onChange={(e) => setCatalogQuery(e.target.value)}
+                placeholder="搜应用或窗口（支持拼音如 bwl / wx / zd）"
+                className="min-w-0 flex-1 bg-transparent text-2xs text-foreground placeholder:text-muted-foreground outline-none"
+              />
+            </div>
+            {groupedCatalog.length === 0 ? (
+              <div className="rounded-xl border border-border bg-background/60 p-4 text-center text-2xs text-muted-foreground">
+                暂无匹配的运行中应用窗口。
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {groupedCatalog.map((group) => (
+                  <div
+                    key={group.appName}
+                    className="overflow-hidden rounded-xl border border-border bg-background"
+                  >
+                    <div className="flex items-center gap-2 border-b border-border bg-secondary/40 px-2.5 py-1.5">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-md border border-border bg-card text-4xs font-semibold text-foreground">
+                        {getDeskAppMonogram(group.windows[0]?.appId ?? "generic", group.appName)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-2xs font-semibold text-foreground">
+                        {group.appName}
+                      </span>
+                      <span className="text-3xs text-muted-foreground">
+                        {group.windows.length} 窗
+                      </span>
+                    </div>
+                    <div className="divide-y divide-border">
+                      {group.windows.map((win) => {
+                        const active = selectedWindowId === win.windowId;
+                        return (
+                          <button
+                            key={win.windowId}
+                            type="button"
+                            onClick={() => {
+                              const matchedAgent = device.windows.find(
+                                (a) => a.windowId === win.windowId,
+                              );
+                              if (matchedAgent) onSelectWindow(matchedAgent);
+                              else onSelectCatalogWindow?.(win);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors ${
+                              active ? "bg-primary/10" : "hover:bg-muted/40"
+                            }`}
+                          >
+                            <span className="min-w-0 flex-1 truncate text-2xs text-foreground">
+                              {win.windowTitle || win.appName}
+                            </span>
+                            {active ? (
+                              <span className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-3xs font-medium text-primary">
+                                当前
+                              </span>
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : device.windows.length === 0 ? (
           <div className="rounded-xl border border-border bg-background/60 p-4 text-center text-2xs text-muted-foreground">
             暂未检测到运行中的桌面 AI 窗口。
           </div>
@@ -505,7 +686,9 @@ export function LunaAgentTakeoverPanel(props: LunaAgentTakeoverPanelProps) {
               <Button
                 size="xs"
                 variant="default"
-                disabled={!selectedWindow || !draft.trim()}
+                disabled={
+                  (!selectedWindow && !selectedCatalogWindow && !onSendTextInput) || !draft.trim()
+                }
                 onClick={handleInjectText}
               >
                 注入输入框
