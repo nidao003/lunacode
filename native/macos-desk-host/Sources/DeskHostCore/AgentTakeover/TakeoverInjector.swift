@@ -55,8 +55,11 @@ public final class TakeoverInjector: @unchecked Sendable {
             try clipboard.withPreservedPasteboard {
                 try clipboard.writeText(text)
                 injector.pasteCommandV()
+                // Allow macOS WindowServer & target app time to consume Cmd+V before restoring the pasteboard.
+                Thread.sleep(forTimeInterval: 0.08)
                 // Never auto-send unless caller explicitly opted in for this single injection.
                 if sendAfterInject {
+                    Thread.sleep(forTimeInterval: 0.02)
                     injector.pressReturn()
                 }
             }
@@ -67,6 +70,42 @@ public final class TakeoverInjector: @unchecked Sendable {
             )
         } catch {
             return TakeoverInjectionResult(ok: false, method: "clipboard", message: "剪贴板写入失败或超过大小上限")
+        }
+    }
+
+    /// Injects UTF-8 text (including Chinese/IME compositions) into the currently focused macOS input field,
+    /// optionally raising a target window first. Works for any app or full-display session.
+    public func injectTextToFocus(
+        window: DeskWindowInfo?,
+        text: String,
+        sendAfterInject: Bool = false
+    ) -> TakeoverInjectionResult {
+        guard AXIsProcessTrusted() else {
+            return TakeoverInjectionResult(ok: false, method: "clipboard", message: "缺少辅助功能权限，无法输入文字")
+        }
+        guard !text.isEmpty else {
+            return TakeoverInjectionResult(ok: false, method: "clipboard", message: "输入内容为空")
+        }
+        if let window {
+            injector.focusWindow(processId: window.processId, windowTitle: window.title)
+        }
+        do {
+            try clipboard.withPreservedPasteboard {
+                try clipboard.writeText(text)
+                injector.pasteCommandV()
+                Thread.sleep(forTimeInterval: 0.08)
+                if sendAfterInject {
+                    Thread.sleep(forTimeInterval: 0.02)
+                    injector.pressReturn()
+                }
+            }
+            return TakeoverInjectionResult(
+                ok: true,
+                method: "clipboard",
+                message: sendAfterInject ? "已输入并回车" : "已输入到电脑"
+            )
+        } catch {
+            return TakeoverInjectionResult(ok: false, method: "clipboard", message: "文本写入剪贴板失败")
         }
     }
 

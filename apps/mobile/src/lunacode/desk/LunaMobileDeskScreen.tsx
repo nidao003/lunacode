@@ -1,6 +1,6 @@
 import { useNavigation, useRoute } from "@react-navigation/native";
-import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -29,11 +29,44 @@ export function LunaMobileDeskScreen() {
   const [tokenReady, setTokenReady] = useState(false);
   const [webError, setWebError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const webViewRef = useRef<ComponentRef<typeof WebView>>(null);
 
   const serverUrl = readLunaMobileAuthUrl();
   const hasTargetEnv = Boolean(params.env && params.env.trim().length > 0);
   const iconTint = colors["--color-icon"] ?? colors["--color-foreground"] ?? "#888888";
   const primaryTint = colors["--color-primary-text"] ?? colors["--color-primary"] ?? "#1b4ed8";
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Relays native iOS/Android keyboard height into the remote desktop WebView so the remote screen shrinks cleanly above PhoneInputBar with zero occlusion.
+  useEffect(() => {
+    if (!hasTargetEnv) return;
+    const emitHeight = (height: number, duration: number) => {
+      const h = Math.max(0, Math.round(height));
+      const d = Math.max(0, Math.round(duration));
+      webViewRef.current?.injectJavaScript(
+        `(function(){window.__lunaKeyboardHeight=${h};document.documentElement&&document.documentElement.style.setProperty("--luna-keyboard-height","${h}px");if(typeof window.__lunaOnNativeKeyboard==="function"){window.__lunaOnNativeKeyboard(${h},${d});}})();true;`,
+      );
+    };
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const subShow = Keyboard.addListener(showEvent, (e) => {
+      emitHeight(e.endCoordinates?.height ?? 0, e.duration ?? 250);
+    });
+    const subHide = Keyboard.addListener(hideEvent, (e) => {
+      emitHeight(0, e.duration ?? 220);
+    });
+    const subChange =
+      Platform.OS === "ios"
+        ? Keyboard.addListener("keyboardWillChangeFrame", (e) => {
+            const h = e.endCoordinates?.height ?? 0;
+            if (h > 0) emitHeight(h, e.duration ?? 220);
+          })
+        : null;
+    return () => {
+      subShow.remove();
+      subHide.remove();
+      subChange?.remove();
+    };
+  }, [hasTargetEnv]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loads short-lived auth token in memory for the origin-locked Desk WebView.
   useEffect(() => {
@@ -87,7 +120,7 @@ export function LunaMobileDeskScreen() {
         serverUrl,
         environmentId: params.env,
         ...(params.window ? { windowId: params.window } : {}),
-        touchMode: params.touch ?? "trackpad",
+        touchMode: params.touch ?? "direct",
       })
     : null;
 
@@ -98,7 +131,7 @@ export function LunaMobileDeskScreen() {
     injectedToken && allowedOrigin
       ? `if (window.location.origin === ${JSON.stringify(allowedOrigin)}) { Object.defineProperty(window, "__lunaMobileDeskToken", { value: ${JSON.stringify(injectedToken)}, configurable: true }); }`
       : "";
-  const injectedBeforeLoad = `(function(){window.__lunaMobileSafeInsets={top:${safeTop},bottom:${safeBottom}};${tokenScript}function apply(){var root=document.documentElement;if(root){root.style.setProperty("--luna-safe-top","${safeTop}px");root.style.setProperty("--luna-safe-bottom","${safeBottom}px");}}apply();document.addEventListener("DOMContentLoaded",apply);window.addEventListener("load",apply);})();true;`;
+  const injectedBeforeLoad = `(function(){window.__lunaNativeBridge=true;window.__lunaKeyboardHeight=0;window.__lunaMobileSafeInsets={top:${safeTop},bottom:${safeBottom}};${tokenScript}function apply(){var root=document.documentElement;if(root){root.style.setProperty("--luna-safe-top","${safeTop}px");root.style.setProperty("--luna-safe-bottom","${safeBottom}px");root.style.setProperty("--luna-keyboard-height","0px");}}apply();document.addEventListener("DOMContentLoaded",apply);window.addEventListener("load",apply);})();true;`;
 
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
@@ -160,6 +193,7 @@ export function LunaMobileDeskScreen() {
     <View className="flex-1 bg-black">
       {tokenReady ? (
         <WebView
+          ref={webViewRef}
           key={reloadNonce}
           source={{ uri: webViewUrl }}
           allowsInlineMediaPlayback
@@ -169,7 +203,10 @@ export function LunaMobileDeskScreen() {
           bounces={false}
           scrollEnabled={false}
           overScrollMode="never"
+          automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"
+          keyboardDisplayRequiresUserAction={false}
+          hideKeyboardAccessoryView
           injectedJavaScriptBeforeContentLoaded={injectedBeforeLoad}
           onMessage={handleMessage}
           onError={(event) => {

@@ -235,6 +235,33 @@ export type DeskControlMessage =
       readonly code: string;
       readonly key?: string;
       readonly modifiers?: ReadonlyArray<"meta" | "ctrl" | "alt" | "shift">;
+      readonly windowId?: string;
+    }
+  | {
+      readonly type: "text.input";
+      readonly text: string;
+      readonly sendEnter?: boolean;
+      readonly windowId?: string;
+    }
+  | {
+      readonly type: "virtual_display.set";
+      readonly enabled: boolean;
+      readonly width?: number;
+      readonly height?: number;
+      readonly orientation?: "portrait" | "landscape";
+      readonly fitWindowId?: string;
+    }
+  | {
+      readonly type: "window.fit";
+      readonly windowId: string;
+    }
+  | {
+      readonly type: "window.zoom";
+      readonly direction: "in" | "out" | "reset";
+      readonly windowId?: string;
+    }
+  | {
+      readonly type: "windows.list";
     }
   | {
       readonly type: "quality.set";
@@ -505,7 +532,75 @@ export interface DeskViewGeometryMessage {
   readonly displayCount: number;
 }
 
-export type DeskHostControlFeedbackMessage = DeskActionResultMessage | DeskViewGeometryMessage;
+export interface DeskVirtualDisplayStateMessage {
+  readonly type: "virtual_display.state";
+  readonly enabled: boolean;
+  readonly displayId?: string;
+  readonly width?: number;
+  readonly height?: number;
+  readonly orientation?: "portrait" | "landscape";
+  readonly fittedWindowId?: string;
+  readonly message?: string;
+}
+
+export interface DeskCatalogWindow {
+  readonly windowId: string;
+  readonly appId: DeskAgentAppId;
+  readonly appName: string;
+  readonly bundleId?: string;
+  readonly windowTitle: string;
+  readonly isAgent: boolean;
+  readonly isMinimized: boolean;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface DeskWindowsCatalogMessage {
+  readonly type: "windows.catalog";
+  readonly windows: ReadonlyArray<DeskCatalogWindow>;
+}
+
+export type DeskHostControlFeedbackMessage =
+  | DeskActionResultMessage
+  | DeskViewGeometryMessage
+  | DeskVirtualDisplayStateMessage
+  | DeskWindowsCatalogMessage;
+
+export interface DeskPhoneDisplaySpec {
+  readonly width: number;
+  readonly height: number;
+  readonly orientation: "portrait" | "landscape";
+}
+
+function roundEven(value: number): number {
+  return Math.max(320, Math.round(value / 2) * 2);
+}
+
+/**
+ * Computes logical point dimensions for a 2x HiDPI macOS virtual display that
+ * matches the mobile screen aspect ratio while staying wide enough for macOS apps.
+ */
+export function computePhoneVirtualDisplaySize(input: {
+  readonly viewportWidth: number;
+  readonly viewportHeight: number;
+  readonly orientation?: "portrait" | "landscape";
+}): DeskPhoneDisplaySpec {
+  const vw = Math.max(1, input.viewportWidth);
+  const vh = Math.max(1, input.viewportHeight);
+  const longSide = Math.max(vw, vh);
+  const shortSide = Math.min(vw, vh);
+  const ratio = Math.min(2.4, Math.max(1.2, longSide / shortSide));
+  const orientation = input.orientation ?? (vw > vh ? "landscape" : "portrait");
+
+  if (orientation === "landscape") {
+    const targetHeight = 640;
+    const width = Math.min(1600, roundEven(targetHeight * ratio));
+    return { width, height: roundEven(targetHeight), orientation };
+  }
+  const targetWidth = 520;
+  const height = Math.min(1280, roundEven(targetWidth * ratio));
+  return { width: roundEven(targetWidth), height, orientation };
+}
 
 export interface DeskWindowThumbnailMessage {
   readonly type: "window.thumbnail";

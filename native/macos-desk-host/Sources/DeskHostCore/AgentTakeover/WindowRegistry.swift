@@ -71,9 +71,17 @@ public final class WindowRegistry: @unchecked Sendable {
             let scale = Double(NSScreen.screens.first(where: { screen in
                 (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == disp.displayID
             })?.backingScaleFactor ?? 2.0)
+            let displayName: String
+            if VirtualDisplayManager.isLunaVirtualDisplay(disp.displayID) {
+                displayName = "LunaCode 手机适配屏"
+            } else if disp.displayID == mainId {
+                displayName = "主显示器"
+            } else {
+                displayName = "显示器 \(idx + 1)"
+            }
             return DeskDisplayInfo(
                 id: String(disp.displayID),
-                name: disp.displayID == mainId ? "主显示器" : "显示器 \(idx + 1)",
+                name: displayName,
                 x: Double(bounds.origin.x),
                 y: Double(bounds.origin.y),
                 width: Double(disp.width),

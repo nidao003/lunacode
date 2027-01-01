@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   computeMultiDisplayBounds,
+  computePhoneVirtualDisplaySize,
   createMonotonicSeqGuard,
   decodeDeskAudioPacket,
   decodeDeskFileChunk,
@@ -259,5 +260,27 @@ describe("lunaDeskProtocol", () => {
     });
     expect(DESK_DATA_CHANNELS.thumbs).toBe("desk-thumbs");
     expect(DESK_LIMITS.maxThumbnailBytes).toBe(49_152);
+  });
+
+  it("computes even-numbered HiDPI virtual display dimensions matching mobile aspect ratio", () => {
+    const portrait = computePhoneVirtualDisplaySize({
+      viewportWidth: 402,
+      viewportHeight: 874,
+    });
+    expect(portrait.orientation).toBe("portrait");
+    expect(portrait.width % 2).toBe(0);
+    expect(portrait.height % 2).toBe(0);
+    expect(portrait.width).toBe(520);
+    expect(portrait.height).toBeGreaterThan(1000);
+
+    const landscape = computePhoneVirtualDisplaySize({
+      viewportWidth: 402,
+      viewportHeight: 874,
+      orientation: "landscape",
+    });
+    expect(landscape.orientation).toBe("landscape");
+    expect(landscape.width).toBeGreaterThan(landscape.height);
+    expect(landscape.width % 2).toBe(0);
+    expect(landscape.height % 2).toBe(0);
   });
 });

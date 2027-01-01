@@ -116,6 +116,27 @@ public final class EventInjector: @unchecked Sendable {
         sendShortcut(keyCode: 0x35, flags: [])
     }
 
+    public func toggleInputSource() {
+        // Ctrl+Space is the standard macOS input source toggle shortcut.
+        sendShortcut(keyCode: 0x31, flags: .maskControl)
+    }
+
+    public func adjustZoom(direction: String) {
+        switch direction {
+        case "in":
+            // Cmd+= (kVK_ANSI_Equal = 0x18)
+            sendShortcut(keyCode: 0x18, flags: .maskCommand)
+        case "out":
+            // Cmd+- (kVK_ANSI_Minus = 0x1B)
+            sendShortcut(keyCode: 0x1B, flags: .maskCommand)
+        case "reset":
+            // Cmd+0 (kVK_ANSI_0 = 0x1D)
+            sendShortcut(keyCode: 0x1D, flags: .maskCommand)
+        default:
+            break
+        }
+    }
+
     public static func virtualKeyCode(forDomCode code: String) -> CGKeyCode? {
         switch code {
         case "Enter", "NumpadEnter": return 0x24
@@ -128,6 +149,33 @@ public final class EventInjector: @unchecked Sendable {
         case "ArrowRight": return 0x7C
         case "ArrowDown": return 0x7D
         case "ArrowUp": return 0x7E
+        case "Home": return 0x73
+        case "End": return 0x77
+        case "PageUp": return 0x74
+        case "PageDown": return 0x79
+        case "Minus": return 0x1B
+        case "Equal": return 0x18
+        case "BracketLeft": return 0x21
+        case "BracketRight": return 0x1E
+        case "Backslash": return 0x2A
+        case "Semicolon": return 0x29
+        case "Quote": return 0x27
+        case "Comma": return 0x2B
+        case "Period": return 0x2F
+        case "Slash": return 0x2C
+        case "Backquote": return 0x32
+        case "F1": return 0x7A
+        case "F2": return 0x78
+        case "F3": return 0x63
+        case "F4": return 0x76
+        case "F5": return 0x60
+        case "F6": return 0x61
+        case "F7": return 0x62
+        case "F8": return 0x64
+        case "F9": return 0x65
+        case "F10": return 0x6D
+        case "F11": return 0x67
+        case "F12": return 0x6F
         case "KeyA": return 0x00
         case "KeyB": return 0x0B
         case "KeyC": return 0x08

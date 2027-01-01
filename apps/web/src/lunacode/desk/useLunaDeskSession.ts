@@ -4,6 +4,7 @@ import {
   DESK_LIMITS,
   DESK_PROTOCOL_VERSION,
   type DeskActionResultMessage,
+  type DeskCatalogWindow,
   type DeskConnectionType,
   type DeskControlMessage,
   type DeskFileControlMessage,
@@ -11,6 +12,7 @@ import {
   type DeskSignalingEnvelope,
   type DeskViewGeometryMessage,
   type DeskViewMode,
+  type DeskVirtualDisplayStateMessage,
   type DeskWindowThumbnailMessage,
   encodeDeskFileChunk,
   isValidDeskEnvelope,
@@ -73,11 +75,27 @@ export interface UseLunaDeskSessionResult {
   readonly fileTransfer: DeskFileTransferState | null;
   readonly lastActionResult: DeskActionResultMessage | null;
   readonly viewGeometry: DeskViewGeometryMessage | null;
+  readonly virtualDisplay: DeskVirtualDisplayStateMessage | null;
+  readonly catalogWindows: ReadonlyArray<DeskCatalogWindow>;
   readonly windowThumbnails: Readonly<Record<string, DeskWindowThumbnailMessage>>;
   readonly connect: (environmentId: string, windowId?: string) => Promise<void>;
   readonly disconnect: () => Promise<void>;
   readonly triggerIceRestart: () => Promise<void>;
   readonly sendControl: (msg: DeskControlMessage) => boolean;
+  readonly sendTextInput: (
+    text: string,
+    options?: { readonly sendEnter?: boolean; readonly windowId?: string },
+  ) => boolean;
+  readonly setVirtualDisplay: (input: {
+    readonly enabled: boolean;
+    readonly width?: number;
+    readonly height?: number;
+    readonly orientation?: "portrait" | "landscape";
+    readonly fitWindowId?: string;
+  }) => boolean;
+  readonly fitWindowToVirtualDisplay: (windowId: string) => boolean;
+  readonly adjustWindowZoom: (direction: "in" | "out" | "reset", windowId?: string) => boolean;
+  readonly requestWindowsCatalog: () => boolean;
   readonly sendClipboardText: (text: string) => boolean;
   readonly sendClipboardImage: (blob: Blob) => Promise<boolean>;
   readonly sendFileToWindow: (input: {
@@ -173,6 +191,10 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
   const [fileTransfer, setFileTransfer] = useState<DeskFileTransferState | null>(null);
   const [lastActionResult, setLastActionResult] = useState<DeskActionResultMessage | null>(null);
   const [viewGeometry, setViewGeometry] = useState<DeskViewGeometryMessage | null>(null);
+  const [virtualDisplay, setVirtualDisplayState] = useState<DeskVirtualDisplayStateMessage | null>(
+    null,
+  );
+  const [catalogWindows, setCatalogWindows] = useState<ReadonlyArray<DeskCatalogWindow>>([]);
   const [windowThumbnails, setWindowThumbnails] = useState<
     Readonly<Record<string, DeskWindowThumbnailMessage>>
   >({});
@@ -542,6 +564,10 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
               setLastActionResult(parsed as unknown as DeskActionResultMessage);
             } else if (parsed.type === "view.geometry") {
               setViewGeometry(parsed as unknown as DeskViewGeometryMessage);
+            } else if (parsed.type === "virtual_display.state") {
+              setVirtualDisplayState(parsed as unknown as DeskVirtualDisplayStateMessage);
+            } else if (parsed.type === "windows.catalog" && Array.isArray(parsed.windows)) {
+              setCatalogWindows(parsed.windows as ReadonlyArray<DeskCatalogWindow>);
             }
           } catch {
             // ignore malformed control feedback
@@ -672,6 +698,8 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
     setFileTransfer(null);
     setLastActionResult(null);
     setViewGeometry(null);
+    setVirtualDisplayState(null);
+    setCatalogWindows([]);
     setWindowThumbnails({});
     setRemoteClipboard(null);
     setPhase("requesting");
@@ -876,6 +904,8 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
     setRemoteStream(null);
     setFileTransfer(null);
     setViewGeometry(null);
+    setVirtualDisplayState(null);
+    setCatalogWindows([]);
     setWindowThumbnails({});
     setRemoteClipboard(null);
     setPhase("idle");
@@ -887,6 +917,47 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
     dc.send(JSON.stringify(msg));
     return true;
   };
+
+  const sendTextInput = (
+    text: string,
+    options?: { readonly sendEnter?: boolean; readonly windowId?: string },
+  ): boolean => {
+    if (!text) return false;
+    return sendControl({
+      type: "text.input",
+      text,
+      ...(options?.sendEnter !== undefined ? { sendEnter: options.sendEnter } : {}),
+      ...(options?.windowId !== undefined ? { windowId: options.windowId } : {}),
+    });
+  };
+
+  const setVirtualDisplay = (input: {
+    readonly enabled: boolean;
+    readonly width?: number;
+    readonly height?: number;
+    readonly orientation?: "portrait" | "landscape";
+    readonly fitWindowId?: string;
+  }): boolean =>
+    sendControl({
+      type: "virtual_display.set",
+      enabled: input.enabled,
+      ...(input.width !== undefined ? { width: input.width } : {}),
+      ...(input.height !== undefined ? { height: input.height } : {}),
+      ...(input.orientation !== undefined ? { orientation: input.orientation } : {}),
+      ...(input.fitWindowId !== undefined ? { fitWindowId: input.fitWindowId } : {}),
+    });
+
+  const fitWindowToVirtualDisplay = (windowId: string): boolean =>
+    sendControl({ type: "window.fit", windowId });
+
+  const adjustWindowZoom = (direction: "in" | "out" | "reset", windowId?: string): boolean =>
+    sendControl({
+      type: "window.zoom",
+      direction,
+      ...(windowId !== undefined ? { windowId } : {}),
+    });
+
+  const requestWindowsCatalog = (): boolean => sendControl({ type: "windows.list" });
 
   const sendClipboardText = (text: string): boolean => {
     if (new TextEncoder().encode(text).length > DESK_LIMITS.maxClipboardTextBytes) {
@@ -1057,11 +1128,18 @@ export function useLunaDeskSession(): UseLunaDeskSessionResult {
     fileTransfer,
     lastActionResult,
     viewGeometry,
+    virtualDisplay,
+    catalogWindows,
     windowThumbnails,
     connect,
     disconnect,
     triggerIceRestart,
     sendControl,
+    sendTextInput,
+    setVirtualDisplay,
+    fitWindowToVirtualDisplay,
+    adjustWindowZoom,
+    requestWindowsCatalog,
     sendClipboardText,
     sendClipboardImage,
     sendFileToWindow,

@@ -15,8 +15,13 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "CGVirtualDisplayBridge",
+            publicHeadersPath: "include"
+        ),
+        .target(
             name: "DeskHostCore",
             dependencies: [
+                "CGVirtualDisplayBridge",
                 .product(name: "WebRTC", package: "WebRTC"),
             ],
             linkerSettings: [

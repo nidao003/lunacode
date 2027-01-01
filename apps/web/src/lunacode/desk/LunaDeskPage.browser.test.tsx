@@ -150,8 +150,13 @@ describe("LunaAgentTakeoverPanel", () => {
     });
   });
 
-  it("renders mobile stage with collapsible floating pill, Luna watermark in keyboard trackpad/voice sheets, and manual approval banner", async () => {
+  it("renders mobile stage with split Sharkode IME bar, keyboard/trackpad deck, Snug virtual display & pinyin App Library, and manual approval banner", async () => {
     const onSendControl = vi.fn(() => true);
+    const onSendTextInput = vi.fn(() => true);
+    const onSetVirtualDisplay = vi.fn(() => true);
+    const onFitWindow = vi.fn(() => true);
+    const onAdjustWindowZoom = vi.fn(() => true);
+    const onRefreshCatalog = vi.fn(() => true);
     const onSetThumbnailsSubscribed = vi.fn();
     await using screen = await render(
       <LunaDeskMobileStage
@@ -167,10 +172,39 @@ describe("LunaAgentTakeoverPanel", () => {
         fileTransfer={null}
         lastActionResult={null}
         viewGeometry={null}
+        virtualDisplay={null}
+        catalogWindows={[
+          {
+            windowId: "w-1",
+            appId: "antigravity",
+            appName: "Antigravity",
+            windowTitle: "lunacode - Build",
+            isAgent: true,
+            isMinimized: false,
+            width: 1440,
+            height: 900,
+          },
+          {
+            windowId: "w-notes",
+            appId: "generic",
+            appName: "备忘录",
+            bundleId: "com.apple.Notes",
+            windowTitle: "周报",
+            isAgent: false,
+            isMinimized: false,
+            width: 800,
+            height: 600,
+          },
+        ]}
         windowThumbnails={{}}
         onSetThumbnailsSubscribed={onSetThumbnailsSubscribed}
         onSelectWindow={() => undefined}
         onSendControl={onSendControl}
+        onSendTextInput={onSendTextInput}
+        onSetVirtualDisplay={onSetVirtualDisplay}
+        onFitWindow={onFitWindow}
+        onAdjustWindowZoom={onAdjustWindowZoom}
+        onRefreshCatalog={onRefreshCatalog}
         onSendClipboardText={() => true}
         onSendClipboardImage={async () => true}
         onSendFile={async () => true}
@@ -192,24 +226,36 @@ describe("LunaAgentTakeoverPanel", () => {
       decision: "approve",
     });
 
-    // Open Input Deck (quick CLI bar + keyboard + trackpad with Luna moon watermark + 3-part mouse bar)
-    await screen.getByRole("button", { name: "键盘与触控板" }).click();
+    // Open Sharkode PhoneInputBar (native Chinese IME direct input)
+    await screen.getByRole("button", { name: "手机输入法" }).click();
+    const imeInput = screen.container.querySelector(
+      'input[placeholder*="手机输入法"]',
+    ) as HTMLInputElement;
+    expect(imeInput).not.toBeNull();
+    await screen.getByPlaceholder("直接用手机输入法/语音听写输入到电脑…").fill("你好 Mac");
+    await screen.getByRole("button", { name: "发送到电脑" }).click();
+    expect(onSendTextInput).toHaveBeenCalledWith("你好 Mac", {
+      sendEnter: true,
+      windowId: "w-1",
+    });
+
+    // Switch to Keyboard + Trackpad split deck (no clipping, Luna watermark, 3-part mouse bar)
+    await screen.getByRole("button", { name: "切换到虚拟键盘与触控板" }).click();
     expect(screen.container.querySelector('[aria-label="虚拟触控板"] svg')).not.toBeNull();
     expect(screen.getByRole("button", { name: "左键" })).toBeTruthy();
     expect(screen.getByRole("slider", { name: "滚轮滑块" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "右键" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Ctrl+C" })).toBeTruthy();
 
-    // Open Voice Draft sheet with Luna moon watermark and default off send-enter
-    await screen.getByRole("button", { name: "语音与文字草稿" }).click();
-    expect(screen.container.textContent).toContain("点击说话转草稿");
-    const enterToggle = screen.container.querySelector(
-      'input[type="checkbox"]',
-    ) as HTMLInputElement;
-    expect(enterToggle.checked).toBe(false);
+    // Open Snug App Library & verify pinyin initials search ("bwl" -> "备忘录") + virtual display toggle
+    await screen.getByRole("button", { name: "App 资源库与窗口" }).click();
+    expect(onRefreshCatalog).toHaveBeenCalled();
+    await screen.getByPlaceholder("搜应用或窗口（支持拼音如 bwl / wx / zd）").fill("bwl");
+    expect(screen.container.textContent).toContain("备忘录");
+    expect(screen.container.textContent).not.toContain("lunacode - Build");
 
-    // Collapse top pill
-    await screen.getByRole("button", { name: "收起控制栏" }).click();
-    expect(screen.getByRole("button", { name: "展开控制栏" })).toBeTruthy();
+    await screen.getByRole("button", { name: "竖屏" }).click();
+    expect(onSetVirtualDisplay).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, orientation: "portrait", fitWindowId: "w-1" }),
+    );
   });
 });

@@ -19,6 +19,8 @@ public final class DeskHostRuntime: @unchecked Sendable {
     public let logger: RedactedLogger
 
     private let lock = NSLock()
+    private let textInputQueue = DispatchQueue(label: "com.nidao003.lunacode.deskhost.textinput", qos: .userInitiated)
+    private var virtualDisplayManager: VirtualDisplayManager?
     private var peerManager: WebRTCPeerManager?
     private var signalingClient: SignalingClient?
     private var liveIndicator: LiveIndicator?
@@ -226,6 +228,8 @@ public final class DeskHostRuntime: @unchecked Sendable {
         peer.onControlChannelOpen = { [weak self] in
             self?.logger.log("INFO", "control_channel_open", meta: ["sessionId": sessionId])
             self?.sendCurrentViewGeometry()
+            self?.sendWindowsCatalog()
+            self?.sendCurrentVirtualDisplayState()
         }
 
         peer.onControlMessage = { [weak self] data in
@@ -354,7 +358,10 @@ public final class DeskHostRuntime: @unchecked Sendable {
         sig?.disconnect()
         pm?.close()
         liveIndicator?.hide()
-        Task { await self.capturer.stop() }
+        Task {
+            await self.capturer.stop()
+            await self.teardownVirtualDisplayIfNeeded()
+        }
         _ = stateMachine.update(connecting: false, liveSessionId: .some(nil))
         logger.log("INFO", "session_stopped", meta: ["reason": reason])
     }
@@ -463,6 +470,88 @@ public final class DeskHostRuntime: @unchecked Sendable {
         currentPeerManager()?.sendControlData(data)
     }
 
+    @MainActor
+    private func getOrCreateVirtualDisplayManager() -> VirtualDisplayManager {
+        if let existing = virtualDisplayManager {
+            return existing
+        }
+        let created = VirtualDisplayManager()
+        virtualDisplayManager = created
+        return created
+    }
+
+    private func teardownVirtualDisplayIfNeeded() async {
+        await MainActor.run {
+            guard self.virtualDisplayManager != nil else { return }
+        }
+        let mgr = await MainActor.run { self.virtualDisplayManager }
+        guard let mgr else { return }
+        _ = await mgr.restoreAllAndTeardown()
+    }
+
+    private func sendVirtualDisplayState(_ snapshot: VirtualDisplaySnapshot) {
+        var payload: [String: Any] = [
+            "type": "virtual_display.state",
+            "enabled": snapshot.enabled,
+            "orientation": snapshot.orientation,
+        ]
+        if let displayId = snapshot.displayId {
+            payload["displayId"] = String(displayId)
+        }
+        if snapshot.width > 0 { payload["width"] = snapshot.width }
+        if snapshot.height > 0 { payload["height"] = snapshot.height }
+        if let fittedWindowId = snapshot.fittedWindowId {
+            payload["fittedWindowId"] = fittedWindowId
+        }
+        if let message = snapshot.message {
+            payload["message"] = message
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        currentPeerManager()?.sendControlData(data)
+    }
+
+    private func sendCurrentVirtualDisplayState() {
+        Task { @MainActor in
+            let snap = self.virtualDisplayManager?.currentSnapshot() ?? VirtualDisplaySnapshot(enabled: false)
+            self.sendVirtualDisplayState(snap)
+        }
+    }
+
+    private func sendWindowsCatalog() {
+        Task {
+            let windows = await self.windowRegistry.enumerateWindows()
+            var map: [String: DeskWindowInfo] = [:]
+            var items: [[String: Any]] = []
+            for win in windows {
+                map[win.windowId] = win
+                let isAgent = win.appId != .generic
+                var entry: [String: Any] = [
+                    "windowId": win.windowId,
+                    "appId": win.appId.rawValue,
+                    "appName": win.appName,
+                    "windowTitle": win.title,
+                    "isAgent": isAgent,
+                    "isMinimized": win.isMinimized,
+                    "width": Int(win.width),
+                    "height": Int(win.height),
+                ]
+                if let bundleId = win.bundleId {
+                    entry["bundleId"] = bundleId
+                }
+                items.append(entry)
+            }
+            if !map.isEmpty {
+                self.setActiveWindows(map)
+            }
+            let payload: [String: Any] = [
+                "type": "windows.catalog",
+                "windows": items,
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+            self.currentPeerManager()?.sendControlData(data)
+        }
+    }
+
     private func sendActionResult(
         windowId: String,
         action: String,
@@ -533,15 +622,137 @@ public final class DeskHostRuntime: @unchecked Sendable {
             let mode = (obj["mode"] as? String) == "line"
             eventInjector.scroll(deltaX: dx, deltaY: dy, isLineMode: mode)
         case "key.down", "key.up":
-            if let code = obj["code"] as? String,
-               let keyCode = EventInjector.virtualKeyCode(forDomCode: code) {
-                let rawMods = obj["modifiers"] as? [String] ?? []
-                var flags: CGEventFlags = []
-                if rawMods.contains("meta") { flags.insert(.maskCommand) }
-                if rawMods.contains("ctrl") { flags.insert(.maskControl) }
-                if rawMods.contains("alt") { flags.insert(.maskAlternate) }
-                if rawMods.contains("shift") { flags.insert(.maskShift) }
-                eventInjector.keyEvent(keyCode: keyCode, down: type == "key.down", flags: flags)
+            if let code = obj["code"] as? String {
+                if code == "InputSourceToggle" {
+                    if type == "key.down" {
+                        eventInjector.toggleInputSource()
+                    }
+                    break
+                }
+                if type == "key.down" {
+                    focusWindowIfRequested(obj["windowId"] as? String)
+                }
+                if let keyCode = EventInjector.virtualKeyCode(forDomCode: code) {
+                    let rawMods = obj["modifiers"] as? [String] ?? []
+                    var flags: CGEventFlags = []
+                    if rawMods.contains("meta") { flags.insert(.maskCommand) }
+                    if rawMods.contains("ctrl") { flags.insert(.maskControl) }
+                    if rawMods.contains("alt") { flags.insert(.maskAlternate) }
+                    if rawMods.contains("shift") { flags.insert(.maskShift) }
+                    eventInjector.keyEvent(keyCode: keyCode, down: type == "key.down", flags: flags)
+                }
+            }
+        case "text.input":
+            if let text = obj["text"] as? String, !text.isEmpty {
+                let sendEnter = (obj["sendEnter"] as? Bool) == true
+                let windowId = obj["windowId"] as? String
+                let targetWindow = windowId.flatMap { lookupWindow($0) }
+                textInputQueue.async { [weak self] in
+                    guard let self else { return }
+                    let result = self.takeoverInjector.injectTextToFocus(
+                        window: targetWindow,
+                        text: text,
+                        sendAfterInject: sendEnter
+                    )
+                    if !result.ok {
+                        self.sendActionResult(
+                            windowId: windowId ?? "display",
+                            action: "inject",
+                            decision: nil,
+                            method: result.method,
+                            ok: false,
+                            verified: nil,
+                            postState: nil,
+                            message: result.message
+                        )
+                    }
+                    self.logger.log("INFO", "text_input_injected", meta: [
+                        "chars": String(text.count),
+                        "enter": String(sendEnter),
+                        "ok": String(result.ok),
+                    ])
+                }
+            }
+        case "windows.list":
+            sendWindowsCatalog()
+        case "window.zoom":
+            if let direction = obj["direction"] as? String {
+                focusWindowIfRequested(obj["windowId"] as? String)
+                eventInjector.adjustZoom(direction: direction)
+            }
+        case "virtual_display.set":
+            let enabled = (obj["enabled"] as? Bool) == true
+            let width = obj["width"] as? Int ?? 520
+            let height = obj["height"] as? Int ?? 1080
+            let orientation = (obj["orientation"] as? String) ?? "portrait"
+            let fitWindowId = obj["fitWindowId"] as? String
+            let preset = qualityPreset()
+            let capturesAudio = audioEnabled()
+            Task {
+                let mgr = await MainActor.run { self.getOrCreateVirtualDisplayManager() }
+                if enabled {
+                    var snap = await mgr.enable(width: width, height: height, orientation: orientation)
+                    if snap.enabled, let displayId = snap.displayId {
+                        if let winId = fitWindowId, let target = self.lookupWindow(winId) {
+                            snap = await mgr.fitWindow(target)
+                        }
+                        do {
+                            try await self.capturer.startDisplayCapture(
+                                displayId: displayId,
+                                preset: preset,
+                                capturesAudio: capturesAudio
+                            )
+                            self.sendCurrentViewGeometry()
+                        } catch {
+                            self.logger.log("WARN", "virtual_display_capture_failed", meta: ["error": error.localizedDescription])
+                        }
+                    }
+                    self.sendVirtualDisplayState(snap)
+                } else {
+                    let snap = await mgr.restoreAllAndTeardown()
+                    do {
+                        try await self.capturer.startDisplayCapture(
+                            displayId: CGMainDisplayID(),
+                            preset: preset,
+                            capturesAudio: capturesAudio
+                        )
+                        self.sendCurrentViewGeometry()
+                    } catch {
+                        self.logger.log("WARN", "restore_display_capture_failed", meta: ["error": error.localizedDescription])
+                    }
+                    self.sendVirtualDisplayState(snap)
+                }
+            }
+        case "window.fit":
+            if let windowId = obj["windowId"] as? String, let target = lookupWindow(windowId) {
+                let preset = qualityPreset()
+                let capturesAudio = audioEnabled()
+                Task {
+                    let mgr = await MainActor.run { self.getOrCreateVirtualDisplayManager() }
+                    let current = await MainActor.run { mgr.currentSnapshot() }
+                    if current.enabled, let displayId = current.displayId {
+                        let snap = await mgr.fitWindow(target)
+                        do {
+                            try await self.capturer.startDisplayCapture(
+                                displayId: displayId,
+                                preset: preset,
+                                capturesAudio: capturesAudio
+                            )
+                            self.sendCurrentViewGeometry()
+                        } catch {
+                            self.logger.log("WARN", "window_fit_capture_failed", meta: ["error": error.localizedDescription])
+                        }
+                        self.sendVirtualDisplayState(snap)
+                    } else if let winId = CGWindowID(windowId) {
+                        self.eventInjector.focusWindow(processId: target.processId, windowTitle: target.title)
+                        try? await self.capturer.startWindowCapture(
+                            windowId: winId,
+                            preset: preset,
+                            capturesAudio: capturesAudio
+                        )
+                        self.sendCurrentViewGeometry()
+                    }
+                }
             }
         case "quality.set":
             if let raw = obj["preset"] as? String, let preset = DeskQualityPreset(rawValue: raw) {
@@ -601,18 +812,21 @@ public final class DeskHostRuntime: @unchecked Sendable {
             }
             if kind == "text", let text = payload["text"] as? String {
                 let sendEnter = (payload["sendAfterInject"] as? Bool) == true
-                let result = takeoverInjector.injectText(window: window, text: text, sendAfterInject: sendEnter)
-                sendActionResult(
-                    windowId: windowId,
-                    action: "inject",
-                    decision: nil,
-                    method: result.method,
-                    ok: result.ok,
-                    verified: nil,
-                    postState: nil,
-                    message: result.message
-                )
-                logger.log("INFO", "agent_injected", meta: ["kind": "text", "chars": String(text.count), "enter": String(sendEnter)])
+                textInputQueue.async { [weak self] in
+                    guard let self else { return }
+                    let result = self.takeoverInjector.injectText(window: window, text: text, sendAfterInject: sendEnter)
+                    self.sendActionResult(
+                        windowId: windowId,
+                        action: "inject",
+                        decision: nil,
+                        method: result.method,
+                        ok: result.ok,
+                        verified: nil,
+                        postState: nil,
+                        message: result.message
+                    )
+                    self.logger.log("INFO", "agent_injected", meta: ["kind": "text", "chars": String(text.count), "enter": String(sendEnter)])
+                }
             }
         case "agent.approval":
             guard let windowId = obj["windowId"] as? String,

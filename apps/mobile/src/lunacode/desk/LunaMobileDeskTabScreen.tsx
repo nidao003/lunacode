@@ -33,18 +33,18 @@ const GESTURE_GUIDE_ITEMS = [
   },
   {
     icon: "slider.horizontal.3" as const,
-    title: "单指拖动",
-    detail: "触控板模式移动指针 · 直接触摸跟随手指",
+    title: "单指滑动",
+    detail: "触摸模式流畅滚屏（带惯性）· 触控板模式移动指针",
   },
   {
-    icon: "arrow.up.circle" as const,
-    title: "双指上下滑动",
-    detail: "滚动远程窗口或页面",
+    icon: "keyboard" as const,
+    title: "手机输入法 / 键鼠分栏",
+    detail: "画面自动缩进上半屏，绝不遮挡底部输入框",
   },
   {
     icon: "arrow.up.left.and.arrow.down.right" as const,
-    title: "双指捏合",
-    detail: "缩放并平移远程画面",
+    title: "双指捏合 / 手机适配屏",
+    detail: "缩放画面或一键建立无黑边 HiDPI 竖屏虚拟屏",
   },
 ] as const;
 
@@ -108,7 +108,7 @@ export function LunaMobileDeskTabScreen(props: { readonly standalone?: boolean }
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
-  const [touchMode, setTouchMode] = useState<"trackpad" | "direct">("trackpad");
+  const [touchMode, setTouchMode] = useState<"trackpad" | "direct">("direct");
 
   const loadDevices = useCallback(async () => {
     setRefreshing(true);
@@ -291,6 +291,21 @@ export function LunaMobileDeskTabScreen(props: { readonly standalone?: boolean }
           <View className="flex-row rounded-xl border border-border-subtle bg-grouped-card p-1">
             <Pressable
               accessibilityRole="button"
+              onPress={() => setTouchMode("direct")}
+              className={`flex-1 items-center rounded-lg py-1.5 ${
+                touchMode === "direct" ? "bg-card" : ""
+              }`}
+            >
+              <Text
+                className={`text-xs font-t3-semibold ${
+                  touchMode === "direct" ? "text-foreground" : "text-foreground-muted"
+                }`}
+              >
+                触摸模式
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               onPress={() => setTouchMode("trackpad")}
               className={`flex-1 items-center rounded-lg py-1.5 ${
                 touchMode === "trackpad" ? "bg-card" : ""
@@ -302,21 +317,6 @@ export function LunaMobileDeskTabScreen(props: { readonly standalone?: boolean }
                 }`}
               >
                 触控板模式
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setTouchMode("direct")}
-              className={`flex-1 items-center rounded-lg py-1.5 ${
-                touchMode === "direct" ? "bg-card" : ""
-              }`}
-            >
-              <Text
-                className={`text-xs font-t3-semibold ${
-                  touchMode === "direct" ? "text-foreground" : "text-foreground-muted"
-                }`}
-              >
-                直接触摸
               </Text>
             </Pressable>
           </View>

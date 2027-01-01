@@ -1,8 +1,11 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useSearch } from "@tanstack/react-router";
 import { ChevronRightIcon, LockIcon, MonitorIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
+import { useIsClientHostEnvironment } from "~/state/clientHostEnvironment";
+import { hostEnvironmentIdAtom, localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   type DeskDeviceSummary,
   type DeskDevicesResponse,
@@ -12,7 +15,12 @@ import {
   formatDeskReason,
   formatDeskTaskState,
 } from "./deskApi";
-import { getDeskAppMonogram, getWindowBadgeClasses, groupWindowsByLifecycle } from "./deskUiMeta";
+import {
+  getDeskAppMonogram,
+  getWindowBadgeClasses,
+  groupWindowsByLifecycle,
+  isCurrentDeskDevice,
+} from "./deskUiMeta";
 import { LunaAgentTakeoverPanel } from "./LunaAgentTakeoverPanel";
 import { LunaDeskMobileStage } from "./LunaDeskMobileStage";
 import { LunaDeskViewer } from "./LunaDeskViewer";
@@ -47,6 +55,18 @@ export function LunaDeskPage() {
     touch?: "trackpad" | "direct";
   };
   const isMobileEmbed = search.embed === "mobile";
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
+  const hostEnvironmentId = useAtomValue(hostEnvironmentIdAtom);
+  const isLocalHost = useIsClientHostEnvironment(localEnvironmentId);
+  const isDesktopRenderer = typeof window !== "undefined" && window.desktopBridge !== undefined;
+  const currentDeviceId = isMobileEmbed
+    ? null
+    : isLocalHost
+      ? localEnvironmentId
+      : isDesktopRenderer
+        ? hostEnvironmentId
+        : null;
+  const isSelf = (envId: string) => isCurrentDeskDevice(envId, currentDeviceId);
 
   const [data, setData] = useState<DeskDevicesResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -108,12 +128,16 @@ export function LunaDeskPage() {
     if (autoConnectedRef.current || !search.env || !data || !data.globalEnabled) return;
     if (desk.phase !== "idle") return;
     const target = data.devices.find((d) => d.environmentId === search.env);
-    if (!target || !canConnectDevice(data.globalEnabled, target)) {
+    if (
+      !target ||
+      isCurrentDeskDevice(target.environmentId, currentDeviceId) ||
+      !canConnectDevice(data.globalEnabled, target)
+    ) {
       return;
     }
     autoConnectedRef.current = true;
     void desk.connect(target.environmentId, search.window);
-  }, [data, desk, search.env, search.window]);
+  }, [currentDeviceId, data, desk, search.env, search.window]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refreshes AI window statuses silently every 8s during active sessions.
   useEffect(() => {
@@ -132,6 +156,7 @@ export function LunaDeskPage() {
     data?.devices.find((d) => d.environmentId === activeDeviceId) ?? null;
 
   const handleOpenDevice = (device: DeskDeviceSummary, win?: DeskRemoteWindow) => {
+    if (isSelf(device.environmentId)) return;
     setActiveDeviceId(device.environmentId);
     setSelectedWindowId(win?.windowId ?? null);
     void desk.connect(device.environmentId, win?.windowId);
@@ -210,10 +235,17 @@ export function LunaDeskPage() {
           fileTransfer={desk.fileTransfer}
           lastActionResult={desk.lastActionResult}
           viewGeometry={desk.viewGeometry}
+          virtualDisplay={desk.virtualDisplay}
+          catalogWindows={desk.catalogWindows}
           windowThumbnails={desk.windowThumbnails}
           onSetThumbnailsSubscribed={desk.setThumbnailsSubscribed}
           onSelectWindow={handleSelectWindow}
           onSendControl={desk.sendControl}
+          onSendTextInput={desk.sendTextInput}
+          onSetVirtualDisplay={desk.setVirtualDisplay}
+          onFitWindow={desk.fitWindowToVirtualDisplay}
+          onAdjustWindowZoom={desk.adjustWindowZoom}
+          onRefreshCatalog={desk.requestWindowsCatalog}
           onSendClipboardText={desk.sendClipboardText}
           onSendClipboardImage={desk.sendClipboardImage}
           onSendFile={desk.sendFileToWindow}
@@ -360,6 +392,7 @@ export function LunaDeskPage() {
           </div>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {needsInputItems.map(({ device, window: win }) => {
+              const self = isSelf(device.environmentId);
               const ready = canConnectDevice(Boolean(data?.globalEnabled), device);
               return (
                 <div
@@ -370,8 +403,15 @@ export function LunaDeskPage() {
                     {getDeskAppMonogram(win.appId, win.appName)}
                   </div>
                   <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="truncate text-xs font-semibold text-foreground">
-                      {win.appName} · {device.label}
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-semibold text-foreground">
+                        {win.appName} · {device.label}
+                      </span>
+                      {self ? (
+                        <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-3xs font-medium text-primary">
+                          本机
+                        </span>
+                      ) : null}
                     </div>
                     <div className="truncate text-2xs text-muted-foreground">
                       {win.windowTitle || `窗口 #${win.windowId}`}
@@ -380,14 +420,20 @@ export function LunaDeskPage() {
                       <div className="truncate text-2xs text-warning-foreground">{win.reason}</div>
                     ) : null}
                   </div>
-                  <Button
-                    size="xs"
-                    variant="default"
-                    disabled={!ready}
-                    onClick={() => handleOpenDevice(device, win)}
-                  >
-                    立即接手
-                  </Button>
+                  {self ? (
+                    <span className="shrink-0 rounded-full border border-border bg-secondary/70 px-2.5 py-1 text-2xs text-muted-foreground">
+                      本机直接处理
+                    </span>
+                  ) : (
+                    <Button
+                      size="xs"
+                      variant="default"
+                      disabled={!ready}
+                      onClick={() => handleOpenDevice(device, win)}
+                    >
+                      立即接手
+                    </Button>
+                  )}
                 </div>
               );
             })}
@@ -411,6 +457,7 @@ export function LunaDeskPage() {
             <div className="flex flex-col gap-2.5">
               {devices.map((device) => {
                 const reasonText = formatDeskReason(device.reasonCode);
+                const self = isSelf(device.environmentId);
                 const ready = canConnectDevice(Boolean(data?.globalEnabled), device);
                 const primaryDisplay =
                   device.displays.find((d) => d.isPrimary) ?? device.displays[0] ?? null;
@@ -427,25 +474,36 @@ export function LunaDeskPage() {
                   <button
                     key={device.environmentId}
                     type="button"
-                    disabled={!ready}
+                    disabled={!ready || self}
                     onClick={() => handleOpenDevice(device)}
                     className={`group flex w-full items-center gap-3.5 rounded-2xl border border-border bg-card px-4 py-3.5 text-left shadow-composer transition-colors ${
-                      ready
-                        ? "hover:border-primary/40 hover:bg-muted/30"
-                        : "cursor-not-allowed opacity-65"
+                      self
+                        ? "cursor-default"
+                        : ready
+                          ? "hover:border-primary/40 hover:bg-muted/30"
+                          : "cursor-not-allowed opacity-65"
                     }`}
                   >
                     <div className="relative flex size-11 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary text-foreground">
-                      <MonitorIcon className="size-5 text-muted-foreground group-hover:text-foreground" />
+                      <MonitorIcon
+                        className={`size-5 text-muted-foreground ${
+                          self ? "" : "group-hover:text-foreground"
+                        }`}
+                      />
                       <span
                         className={`absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full border-2 border-card ${dotColor}`}
                       />
                     </div>
                     <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-semibold text-foreground">
                           {device.label}
                         </span>
+                        {self ? (
+                          <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-3xs font-medium text-primary">
+                            当前设备
+                          </span>
+                        ) : null}
                         <span className="shrink-0 rounded-full border border-border bg-secondary px-2 py-0.5 text-3xs text-muted-foreground">
                           {formatDeskHostState(device.state)}
                         </span>
@@ -479,12 +537,20 @@ export function LunaDeskPage() {
                       ) : null}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      {ready ? (
-                        <span className="rounded-full border border-border bg-secondary px-2.5 py-1 text-2xs font-medium text-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
-                          连接
+                      {self ? (
+                        <span className="rounded-full border border-border bg-secondary/70 px-2.5 py-1 text-2xs text-muted-foreground">
+                          本机 · 不可自连
                         </span>
-                      ) : null}
-                      <ChevronRightIcon className="size-4 text-muted-foreground group-hover:text-foreground" />
+                      ) : ready ? (
+                        <>
+                          <span className="rounded-full border border-border bg-secondary px-2.5 py-1 text-2xs font-medium text-foreground transition-colors group-hover:border-primary group-hover:bg-primary group-hover:text-primary-foreground">
+                            连接
+                          </span>
+                          <ChevronRightIcon className="size-4 text-muted-foreground group-hover:text-foreground" />
+                        </>
+                      ) : (
+                        <ChevronRightIcon className="size-4 text-muted-foreground" />
+                      )}
                     </div>
                   </button>
                 );
@@ -519,23 +585,35 @@ export function LunaDeskPage() {
                   </div>
                   <div className="divide-y divide-border">
                     {group.items.map(({ device, window: win }) => {
+                      const self = isSelf(device.environmentId);
                       const ready = canConnectDevice(Boolean(data?.globalEnabled), device);
                       return (
                         <button
                           key={`${device.environmentId}:${win.windowId}`}
                           type="button"
-                          disabled={!ready}
+                          disabled={!ready || self}
                           onClick={() => handleOpenDevice(device, win)}
                           className={`flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors ${
-                            ready ? "hover:bg-muted/40" : "cursor-not-allowed opacity-60"
+                            self
+                              ? "cursor-default"
+                              : ready
+                                ? "hover:bg-muted/40"
+                                : "cursor-not-allowed opacity-60"
                           }`}
                         >
                           <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-secondary text-3xs font-semibold text-foreground">
                             {getDeskAppMonogram(win.appId, win.appName)}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-medium text-foreground">
-                              {win.appName} · {device.label}
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-medium text-foreground">
+                                {win.appName} · {device.label}
+                              </span>
+                              {self ? (
+                                <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-0 text-3xs font-medium text-primary">
+                                  本机
+                                </span>
+                              ) : null}
                             </div>
                             <div className="truncate text-2xs text-muted-foreground">
                               {win.windowTitle || `窗口 #${win.windowId}`}
