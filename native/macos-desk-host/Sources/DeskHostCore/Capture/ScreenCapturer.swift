@@ -84,14 +84,19 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
     public func startDisplayCapture(
         displayId: CGDirectDisplayID? = nil,
         preset: DeskQualityPreset = .balanced,
-        capturesAudio: Bool = false
+        capturesAudio: Bool = false,
+        forceRestart: Bool = false
     ) async throws {
         guard CGPreflightScreenCaptureAccess() else {
             throw ScreenCapturerError.permissionMissing
         }
         await stopMultiStreams()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        let targetDisplay = displayId.flatMap { id in content.displays.first(where: { $0.displayID == id }) } ?? content.displays.first
+        let mainId = CGMainDisplayID()
+        let targetDisplay =
+            displayId.flatMap { id in content.displays.first(where: { $0.displayID == id }) }
+            ?? content.displays.first(where: { $0.displayID == mainId })
+            ?? content.displays.first
         guard let display = targetDisplay else {
             throw ScreenCapturerError.targetNotFound
         }
@@ -110,13 +115,14 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
             displayCount: 1
         )
         let config = makeStreamConfig(width: width, height: height, preset: preset, capturesAudio: capturesAudio)
-        try await startOrUpdate(filter: filter, config: config)
+        try await startOrUpdate(filter: filter, config: config, forceRestart: forceRestart)
     }
 
     public func startWindowCapture(
         windowId: CGWindowID,
         preset: DeskQualityPreset = .crisp,
-        capturesAudio: Bool = false
+        capturesAudio: Bool = false,
+        forceRestart: Bool = false
     ) async throws {
         guard CGPreflightScreenCaptureAccess() else {
             throw ScreenCapturerError.permissionMissing
@@ -142,7 +148,7 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
         let config = makeStreamConfig(width: width, height: height, preset: preset, capturesAudio: capturesAudio)
         config.ignoreShadowsSingleWindow = true
         config.scalesToFit = true
-        try await startOrUpdate(filter: filter, config: config)
+        try await startOrUpdate(filter: filter, config: config, forceRestart: forceRestart)
     }
 
     public func startMultiDisplayCapture(
@@ -378,11 +384,22 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
         audioLock.unlock()
     }
 
-    private func startOrUpdate(filter: SCContentFilter, config: SCStreamConfiguration) async throws {
-        if let existing = stream {
-            try await existing.updateContentFilter(filter)
-            try await existing.updateConfiguration(config)
-            return
+    private func startOrUpdate(
+        filter: SCContentFilter,
+        config: SCStreamConfiguration,
+        forceRestart: Bool = false
+    ) async throws {
+        if forceRestart {
+            await stopSingleStream()
+        } else if let existing = stream {
+            do {
+                try await existing.updateContentFilter(filter)
+                try await existing.updateConfiguration(config)
+                return
+            } catch {
+                // Existing stream may have already stopped (e.g. virtual display teardown); rebuild cleanly.
+                await stopSingleStream()
+            }
         }
         let next = SCStream(filter: filter, configuration: config, delegate: self)
         try next.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
@@ -548,6 +565,9 @@ public final class ScreenCapturer: NSObject, SCStreamOutput, SCStreamDelegate, @
     }
 
     public func stream(_ stream: SCStream, didStopWithError error: Error) {
+        if self.stream === stream {
+            self.stream = nil
+        }
         onWindowStopped?(error)
     }
 }

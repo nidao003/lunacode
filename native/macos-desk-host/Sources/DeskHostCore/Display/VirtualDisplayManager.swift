@@ -4,6 +4,9 @@ import CGVirtualDisplayBridge
 import CoreGraphics
 import Foundation
 
+@_silgen_name("_AXUIElementGetWindow")
+private func lunaVdmAxGetWindow(_ element: AXUIElement, _ windowId: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 public struct VirtualDisplaySnapshot: Equatable, Sendable {
     public let enabled: Bool
     public let displayId: CGDirectDisplayID?
@@ -40,6 +43,7 @@ public final class VirtualDisplayManager {
     public nonisolated static let productID: UInt32 = 0x444B // "DK"
 
     private struct SavedWindowFrame {
+        let windowId: CGWindowID?
         let processId: Int32
         let windowTitle: String
         let origin: CGPoint
@@ -134,12 +138,17 @@ public final class VirtualDisplayManager {
             restoreWindow(windowId: previousId)
         }
 
-        guard let axWindow = findAxWindow(processId: window.processId, title: window.title) else {
+        guard let axWindow = findAxWindow(
+            windowId: CGWindowID(window.windowId),
+            processId: window.processId,
+            title: window.title
+        ) else {
             return currentSnapshot(message: "未找到窗口「\(window.appName)」的可操控句柄")
         }
 
         if savedFrames[window.windowId] == nil, let original = readAxFrame(axWindow) {
             savedFrames[window.windowId] = SavedWindowFrame(
+                windowId: CGWindowID(window.windowId),
                 processId: window.processId,
                 windowTitle: window.title,
                 origin: original.origin,
@@ -196,21 +205,31 @@ public final class VirtualDisplayManager {
         return currentSnapshot(message: "已将「\(window.appName)」铺满手机适配屏\(clampedHint)")
     }
 
-    /// Restores every window ever placed on the virtual display and removes the virtual display cleanly.
-    public func restoreAllAndTeardown() async -> VirtualDisplaySnapshot {
+    /// Restores every window ever placed on the virtual display without tearing down the display yet.
+    /// Call this BEFORE switching ScreenCaptureKit back to the physical main display, then call `releaseDisplayOnly()`.
+    public func restoreWindowsOnly() {
         let keys = Array(savedFrames.keys)
         for key in keys {
             restoreWindow(windowId: key)
         }
         fittedWindowId = nil
+    }
+
+    /// Restores every window ever placed on the virtual display and removes the virtual display cleanly.
+    public func restoreAllAndTeardown() async -> VirtualDisplaySnapshot {
+        restoreWindowsOnly()
         await releaseDisplayOnly()
-        return VirtualDisplaySnapshot(enabled: false, message: "已还原窗口并关闭手机适配屏")
+        return VirtualDisplaySnapshot(enabled: false, message: "已还原窗口并回到物理主屏")
     }
 
     private func restoreWindow(windowId: String) {
         guard let saved = savedFrames.removeValue(forKey: windowId) else { return }
         guard AXIsProcessTrusted(),
-              let axWindow = findAxWindow(processId: saved.processId, title: saved.windowTitle) else {
+              let axWindow = findAxWindow(
+                windowId: saved.windowId,
+                processId: saved.processId,
+                title: saved.windowTitle
+              ) else {
             return
         }
         let target = CGRect(origin: saved.origin, size: saved.size)
@@ -219,8 +238,11 @@ public final class VirtualDisplayManager {
         applyAxFrame(axWindow, frame: target)
     }
 
-    private func releaseDisplayOnly() async {
+    public func releaseDisplayOnly() async {
         let oldId = activeDisplayId
+        if let oldId {
+            moveCursorOffDisplayIfNeeded(oldId)
+        }
         autoreleasepool {
             activeDisplay = nil
         }
@@ -229,6 +251,19 @@ public final class VirtualDisplayManager {
         activeHeight = 0
         if let oldId {
             _ = await waitForDisplay(oldId, online: false, timeout: 2.5)
+        }
+    }
+
+    /// Moves the macOS cursor back to the primary display before retiring a virtual display
+    /// so the pointer never gets stranded in an offline coordinate space (Snug issue #29).
+    private func moveCursorOffDisplayIfNeeded(_ displayId: CGDirectDisplayID) {
+        let bounds = CGDisplayBounds(displayId)
+        guard !bounds.isEmpty, let event = CGEvent(source: nil) else { return }
+        if bounds.contains(event.location) {
+            let mainBounds = CGDisplayBounds(CGMainDisplayID())
+            if !mainBounds.isEmpty {
+                CGWarpMouseCursorPosition(CGPoint(x: mainBounds.midX, y: mainBounds.midY))
+            }
         }
     }
 
@@ -287,12 +322,20 @@ public final class VirtualDisplayManager {
         )
     }
 
-    private func findAxWindow(processId: Int32, title: String) -> AXUIElement? {
+    private func findAxWindow(windowId: CGWindowID?, processId: Int32, title: String) -> AXUIElement? {
         let appElement = AXUIElementCreateApplication(processId)
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement] else {
             return nil
+        }
+        if let targetId = windowId {
+            if let exactById = windows.first(where: { element in
+                var wid: CGWindowID = 0
+                return lunaVdmAxGetWindow(element, &wid) == .success && wid == targetId
+            }) {
+                return exactById
+            }
         }
         if !title.isEmpty {
             if let exact = windows.first(where: {

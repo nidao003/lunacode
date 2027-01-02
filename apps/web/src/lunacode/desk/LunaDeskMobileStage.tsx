@@ -320,7 +320,11 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
   const [draft, setDraft] = useState("");
   const [sendAfterInject, setSendAfterInject] = useState(false);
   const [listening, setListening] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    readonly text: string;
+    readonly vKey: string;
+  } | null>(null);
+  const [dismissedVirtualMsg, setDismissedVirtualMsg] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [privacyVeil, setPrivacyVeil] = useState(false);
@@ -468,6 +472,14 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     };
   }, []);
 
+  const virtualDisplayKey = virtualDisplay
+    ? `${String(virtualDisplay.enabled)}:${virtualDisplay.displayId ?? ""}:${virtualDisplay.fittedWindowId ?? ""}:${virtualDisplay.message ?? ""}`
+    : "";
+
+  const pushFeedback = (text: string | null) => {
+    setFeedback(text ? { text, vKey: virtualDisplayKey } : null);
+  };
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Bridges native Sharkode PhoneInputBar text and quick keys directly onto the WebRTC control channel.
   useEffect(() => {
     const win = window as LunaNativeWindow;
@@ -477,9 +489,10 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         sendEnter,
         ...(targetId ? { windowId: targetId } : {}),
       });
-      setFeedback(
-        ok ? (sendEnter ? "已输入并回车" : "已输入到电脑") : "控制通道未就绪，请稍候重试",
-      );
+      setFeedback({
+        text: ok ? (sendEnter ? "已输入并回车" : "已输入到电脑") : "控制通道未就绪，请稍候重试",
+        vKey: virtualDisplayKey,
+      });
     };
     win.__lunaNativeSendKey = (code: string, modifiers: ReadonlyArray<"ctrl" | "meta">) => {
       const targetId = virtualDisplay?.fittedWindowId ?? selectedWindowId ?? undefined;
@@ -492,7 +505,13 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       delete win.__lunaNativeSendText;
       delete win.__lunaNativeSendKey;
     };
-  }, [onSendControl, onSendTextInput, selectedWindowId, virtualDisplay?.fittedWindowId]);
+  }, [
+    onSendControl,
+    onSendTextInput,
+    selectedWindowId,
+    virtualDisplay?.fittedWindowId,
+    virtualDisplayKey,
+  ]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Attaches live WebRTC MediaStream to DOM video element and starts playback for iOS WKWebView.
   useEffect(() => {
@@ -541,6 +560,21 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     },
     [],
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Auto-dismisses transient toast banners after 2.6s so status messages never get stuck over the remote screen.
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Auto-dismisses virtual display status toast after 2.6s.
+  useEffect(() => {
+    const msg = virtualDisplay?.message;
+    if (!msg) return;
+    const timer = window.setTimeout(() => setDismissedVirtualMsg(msg), 2600);
+    return () => window.clearTimeout(timer);
+  }, [virtualDisplay?.message]);
 
   const primaryDisplay =
     device.displays.find((d) => d.id === selectedDisplayId) ??
@@ -770,17 +804,18 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     });
     if (ok) {
       setImeText("");
-      setFeedback(imeSendEnter ? "已输入并回车" : "已输入到电脑");
+      pushFeedback(imeSendEnter ? "已输入并回车" : "已输入到电脑");
       imeInputRef.current?.focus();
     } else {
-      setFeedback("控制通道尚未就绪，请稍候重试");
+      pushFeedback("控制通道尚未就绪，请稍候重试");
     }
   };
 
   const handleTogglePhoneVirtualDisplay = (orientation?: "portrait" | "landscape") => {
     if (isVirtualDisplayOn && (!orientation || virtualDisplay?.orientation === orientation)) {
       onSetVirtualDisplay({ enabled: false });
-      setFeedback("正在还原窗口并关闭手机适配屏…");
+      setViewMode("display");
+      pushFeedback("正在还原窗口并切回物理主屏…");
       return;
     }
     const vw = typeof window !== "undefined" ? window.innerWidth : 402;
@@ -800,11 +835,11 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     if (ok) {
       setTouchMode("direct");
       setViewMode("display");
-      setFeedback(
-        `正在开启${spec.orientation === "portrait" ? "竖屏" : "横屏"}手机适配屏（${spec.width}×${spec.height} HiDPI）…`,
+      pushFeedback(
+        `正在开启${spec.orientation === "portrait" ? "竖屏" : "横屏"}手机适配屏并适配当前窗口…`,
       );
     } else {
-      setFeedback("控制通道未就绪，暂无法切换手机适配屏");
+      pushFeedback("控制通道未就绪，暂无法切换手机适配屏");
     }
   };
 
@@ -823,7 +858,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     const ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
 
     if (!ctor) {
-      setFeedback("当前环境不支持网页语音识别，请直接点「手机输入法」用 iOS 系统听写。");
+      pushFeedback("当前环境不支持网页语音识别，请直接点「手机输入法」用 iOS 系统听写。");
       return;
     }
     if (listening) {
@@ -842,12 +877,12 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       }
       if (parts.length > 0) {
         setDraft((prev) => (prev ? `${prev} ${parts.join(" ")}` : parts.join(" ")));
-        setFeedback("已生成可编辑草稿，确认后再点「发送到电脑」。");
+        pushFeedback("已生成可编辑草稿，确认后再点「发送到电脑」。");
       }
     };
     rec.onerror = () => {
       setListening(false);
-      setFeedback("语音识别失败，请改用「手机输入法」听写输入。");
+      pushFeedback("语音识别失败，请改用「手机输入法」听写输入。");
     };
     rec.onend = () => setListening(false);
     recognitionRef.current = rec;
@@ -877,7 +912,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
           sentEnter: sendAfterInject,
         }).catch(() => undefined);
       }
-      setFeedback(
+      pushFeedback(
         sent
           ? sendAfterInject
             ? "已注入并发送回车（单次生效）。"
@@ -889,7 +924,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         sendEnter: sendAfterInject,
         ...(activeTargetWindowId ? { windowId: activeTargetWindowId } : {}),
       });
-      setFeedback(
+      pushFeedback(
         sent
           ? sendAfterInject
             ? "已输入到当前焦点并发送回车。"
@@ -914,7 +949,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         ok,
       }).catch(() => undefined);
     }
-    setFeedback(
+    pushFeedback(
       ok
         ? decision === "approve"
           ? "已发送批准指令，等待状态回读…"
@@ -957,14 +992,14 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
       const text = await navigator.clipboard?.readText();
       if (text) onSendClipboardText(text);
     } catch {
-      setFeedback("未能读取手机剪贴板，请在系统提示中允许粘贴。");
+      pushFeedback("未能读取手机剪贴板，请在系统提示中允许粘贴。");
     }
   };
 
   const handleSelectCatalogWindow = (win: DeskCatalogWindow) => {
     if (isVirtualDisplayOn) {
       onFitWindow(win.windowId);
-      setFeedback(`正在将「${win.appName}」铺满手机适配屏…`);
+      pushFeedback(`正在将「${win.appName}」铺满手机适配屏…`);
     } else {
       const matchedAgent = device.windows.find((w) => w.windowId === win.windowId);
       if (matchedAgent) {
@@ -1105,8 +1140,13 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
     matchesDeskWindowQuery({ appName: win.appName, windowTitle: win.windowTitle }, windowQuery),
   );
 
+  const visibleFeedback = feedback && feedback.vKey === virtualDisplayKey ? feedback.text : null;
+  const visibleVirtualMsg =
+    virtualDisplay?.message && virtualDisplay.message !== dismissedVirtualMsg
+      ? virtualDisplay.message
+      : null;
   const activeFeedback =
-    feedback ?? virtualDisplay?.message ?? clipboardFeedback ?? lastActionResult?.message ?? null;
+    visibleFeedback ?? visibleVirtualMsg ?? clipboardFeedback ?? lastActionResult?.message ?? null;
 
   const isResizableDeck =
     sheet === "keyboard" ||
@@ -1166,15 +1206,16 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
             </button>
             <button
               type="button"
-              aria-label="手机适配屏"
+              aria-label={isVirtualDisplayOn ? "退出手机适配屏并回到主屏" : "手机适配屏"}
               onClick={() => handleTogglePhoneVirtualDisplay()}
-              className={`flex size-8 items-center justify-center rounded-full ${
+              className={`flex h-8 items-center justify-center gap-1 rounded-full ${
                 isVirtualDisplayOn
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-secondary text-foreground active:opacity-80"
+                  ? "bg-primary px-2.5 text-2xs font-medium text-primary-foreground"
+                  : "size-8 bg-secondary text-foreground active:opacity-80"
               }`}
             >
-              <SmartphoneIcon className="size-3.5" />
+              <SmartphoneIcon className="size-3.5 shrink-0" />
+              {isVirtualDisplayOn ? <span>退主屏</span> : null}
             </button>
             <button
               type="button"
@@ -1253,6 +1294,23 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
               onClick={() => handleApproval(topApproval, "approve")}
             >
               批准
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Empty Virtual Display Prompt in flex flow (Snug guard: never leave user staring at blank wallpaper) */}
+      {isVirtualDisplayOn && !virtualDisplay?.fittedWindowId && sheet === "none" ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-primary/30 bg-primary/10 px-3 py-1.5 text-xs">
+          <span className="truncate text-foreground">
+            手机适配屏已开启，选择一个 App 即可铺满竖屏
+          </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <Button size="xs" variant="default" onClick={() => openSheet("windows")}>
+              选 App
+            </Button>
+            <Button size="xs" variant="outline" onClick={() => handleTogglePhoneVirtualDisplay()}>
+              退主屏
             </Button>
           </div>
         </div>
@@ -1571,7 +1629,10 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
         {activeFeedback ? (
           <button
             type="button"
-            onClick={() => setFeedback(null)}
+            onClick={() => {
+              pushFeedback(null);
+              if (virtualDisplay?.message) setDismissedVirtualMsg(virtualDisplay.message);
+            }}
             className="absolute bottom-2 left-1/2 z-30 max-w-[calc(100vw-32px)] -translate-x-1/2 truncate rounded-full border border-border bg-card/92 px-3 py-1 text-2xs text-foreground shadow-lg backdrop-blur-md"
           >
             {activeFeedback}
@@ -2439,18 +2500,24 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    if (isVirtualDisplayOn) onSetVirtualDisplay({ enabled: false });
                     setViewMode("display");
-                    onSelectView(
-                      "display",
-                      primaryDisplay ? { displayId: primaryDisplay.id } : undefined,
-                    );
+                    if (isVirtualDisplayOn) {
+                      onSetVirtualDisplay({ enabled: false });
+                      pushFeedback("正在还原窗口并切回物理主屏…");
+                    } else {
+                      onSelectView(
+                        "display",
+                        primaryDisplay ? { displayId: primaryDisplay.id } : undefined,
+                      );
+                    }
                     setSheet("none");
                   }}
                   className="flex w-full items-center gap-3 px-3.5 py-3 text-left text-xs text-foreground active:bg-secondary"
                 >
                   <MonitorIcon className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="flex-1">查看主物理屏幕</span>
+                  <span className="flex-1">
+                    {isVirtualDisplayOn ? "退出竖屏 · 回到主物理屏幕" : "查看主物理屏幕"}
+                  </span>
                 </button>
                 {device.displays.length > 1 ? (
                   <button
@@ -2616,7 +2683,7 @@ export function LunaDeskMobileStage(props: LunaDeskMobileStageProps) {
                   type="button"
                   onClick={() => {
                     void navigator.clipboard?.writeText(fileTransfer.fallbackSavedPath!);
-                    setFeedback("已复制目标路径。");
+                    pushFeedback("已复制目标路径。");
                   }}
                   className="text-2xs font-medium text-primary"
                 >

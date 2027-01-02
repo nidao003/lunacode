@@ -115,9 +115,28 @@ public final class DeskHostRuntime: @unchecked Sendable {
             self.currentPeerManager()?.sendAudioPacket(packetData)
         }
         self.capturer.onWindowStopped = { [weak self] error in
-            self?.logger.log("WARN", "capture_stopped", meta: ["error": error?.localizedDescription ?? "unknown"])
-            if let sid = self?.currentSessionId() {
-                self?.currentSignalingClient()?.send(type: "window.gone", payload: ["sessionId": .string(sid)])
+            guard let self else { return }
+            self.logger.log("WARN", "capture_stopped", meta: ["error": error?.localizedDescription ?? "unknown"])
+            if let sid = self.currentSessionId() {
+                self.currentSignalingClient()?.send(type: "window.gone", payload: ["sessionId": .string(sid)])
+                // Self-heal active sessions when a captured window closes or a virtual display detaches.
+                let preset = self.qualityPreset()
+                let capturesAudio = self.audioEnabled()
+                Task {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard self.currentSessionId() == sid else { return }
+                    do {
+                        try await self.capturer.startDisplayCapture(
+                            displayId: CGMainDisplayID(),
+                            preset: preset,
+                            capturesAudio: capturesAudio,
+                            forceRestart: true
+                        )
+                        self.sendCurrentViewGeometry()
+                    } catch {
+                        self.logger.log("WARN", "capture_fallback_failed", meta: ["error": error.localizedDescription])
+                    }
+                }
             }
         }
     }
@@ -691,16 +710,18 @@ public final class DeskHostRuntime: @unchecked Sendable {
             Task {
                 let mgr = await MainActor.run { self.getOrCreateVirtualDisplayManager() }
                 if enabled {
+                    let targetWindow = await self.resolveTargetWindowForVirtualDisplay(requestedId: fitWindowId)
                     var snap = await mgr.enable(width: width, height: height, orientation: orientation)
                     if snap.enabled, let displayId = snap.displayId {
-                        if let winId = fitWindowId, let target = self.lookupWindow(winId) {
+                        if let target = targetWindow {
                             snap = await mgr.fitWindow(target)
                         }
                         do {
                             try await self.capturer.startDisplayCapture(
                                 displayId: displayId,
                                 preset: preset,
-                                capturesAudio: capturesAudio
+                                capturesAudio: capturesAudio,
+                                forceRestart: true
                             )
                             self.sendCurrentViewGeometry()
                         } catch {
@@ -709,25 +730,32 @@ public final class DeskHostRuntime: @unchecked Sendable {
                     }
                     self.sendVirtualDisplayState(snap)
                 } else {
-                    let snap = await mgr.restoreAllAndTeardown()
+                    // Restore windows first, switch capture back to the physical main display BEFORE
+                    // retiring the CGVirtualDisplay so SCStream never dies on a vanished display.
+                    await MainActor.run { mgr.restoreWindowsOnly() }
                     do {
                         try await self.capturer.startDisplayCapture(
                             displayId: CGMainDisplayID(),
                             preset: preset,
-                            capturesAudio: capturesAudio
+                            capturesAudio: capturesAudio,
+                            forceRestart: true
                         )
                         self.sendCurrentViewGeometry()
                     } catch {
                         self.logger.log("WARN", "restore_display_capture_failed", meta: ["error": error.localizedDescription])
                     }
-                    self.sendVirtualDisplayState(snap)
+                    await mgr.releaseDisplayOnly()
+                    self.sendVirtualDisplayState(
+                        VirtualDisplaySnapshot(enabled: false, message: "已还原窗口并回到物理主屏")
+                    )
                 }
             }
         case "window.fit":
-            if let windowId = obj["windowId"] as? String, let target = lookupWindow(windowId) {
+            if let windowId = obj["windowId"] as? String {
                 let preset = qualityPreset()
                 let capturesAudio = audioEnabled()
                 Task {
+                    guard let target = await self.resolveWindowById(windowId) else { return }
                     let mgr = await MainActor.run { self.getOrCreateVirtualDisplayManager() }
                     let current = await MainActor.run { mgr.currentSnapshot() }
                     if current.enabled, let displayId = current.displayId {
@@ -780,18 +808,42 @@ public final class DeskHostRuntime: @unchecked Sendable {
             let preset = qualityPreset()
             let capturesAudio = audioEnabled()
             Task {
+                let mgr = await MainActor.run { self.virtualDisplayManager }
+                let vSnap = await MainActor.run { mgr?.currentSnapshot() }
+                let dispId = displayIdStr.flatMap { CGDirectDisplayID($0) }
+                let leavingVirtualDisplay =
+                    (vSnap?.enabled == true)
+                    && !(mode == "display" && dispId != nil && dispId == vSnap?.displayId)
+                if leavingVirtualDisplay, let mgr {
+                    await MainActor.run { mgr.restoreWindowsOnly() }
+                }
                 do {
                     if mode == "window", let winIdStr = windowId, let winId = CGWindowID(winIdStr) {
-                        try await self.capturer.startWindowCapture(windowId: winId, preset: preset, capturesAudio: capturesAudio)
+                        try await self.capturer.startWindowCapture(
+                            windowId: winId,
+                            preset: preset,
+                            capturesAudio: capturesAudio,
+                            forceRestart: leavingVirtualDisplay
+                        )
                     } else if mode == "multi" {
                         try await self.capturer.startMultiDisplayCapture(preset: preset, capturesAudio: capturesAudio)
                     } else {
-                        let dispId = displayIdStr.flatMap { CGDirectDisplayID($0) }
-                        try await self.capturer.startDisplayCapture(displayId: dispId, preset: preset, capturesAudio: capturesAudio)
+                        try await self.capturer.startDisplayCapture(
+                            displayId: dispId ?? CGMainDisplayID(),
+                            preset: preset,
+                            capturesAudio: capturesAudio,
+                            forceRestart: leavingVirtualDisplay
+                        )
                     }
                     self.sendCurrentViewGeometry()
                 } catch {
-                    self.logger.log("WARN", "view_select_failed", meta: ["mode": mode])
+                    self.logger.log("WARN", "view_select_failed", meta: ["mode": mode, "error": error.localizedDescription])
+                }
+                if leavingVirtualDisplay, let mgr {
+                    await mgr.releaseDisplayOnly()
+                    self.sendVirtualDisplayState(
+                        VirtualDisplaySnapshot(enabled: false, message: "已还原窗口并回到物理主屏")
+                    )
                 }
             }
         case "thumbnails.subscribe":
@@ -881,6 +933,41 @@ public final class DeskHostRuntime: @unchecked Sendable {
         default:
             break
         }
+    }
+
+    private func resolveWindowById(_ windowId: String) async -> DeskWindowInfo? {
+        if let cached = lookupWindow(windowId) {
+            return cached
+        }
+        let windows = await windowRegistry.enumerateWindows()
+        var map: [String: DeskWindowInfo] = [:]
+        for win in windows {
+            map[win.windowId] = win
+        }
+        if !map.isEmpty {
+            setActiveWindows(map)
+        }
+        return map[windowId]
+    }
+
+    private func resolveTargetWindowForVirtualDisplay(requestedId: String?) async -> DeskWindowInfo? {
+        if let requestedId, let matched = await resolveWindowById(requestedId) {
+            return matched
+        }
+        let windows = await windowRegistry.enumerateWindows()
+        var map: [String: DeskWindowInfo] = [:]
+        for win in windows {
+            map[win.windowId] = win
+        }
+        if !map.isEmpty {
+            setActiveWindows(map)
+        }
+        let frontPid = await MainActor.run { NSWorkspace.shared.frontmostApplication?.processIdentifier }
+        if let frontPid,
+           let frontWin = windows.first(where: { $0.processId == frontPid && !$0.isMinimized }) {
+            return frontWin
+        }
+        return windows.first(where: { !$0.isMinimized }) ?? windows.first
     }
 
     private func focusWindowIfRequested(_ windowId: String?) {
