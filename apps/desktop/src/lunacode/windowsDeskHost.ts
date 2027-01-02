@@ -118,6 +118,9 @@ const WIN_DESK_HOST_HTML = `<!doctype html>
   let sessionId = null;
   let seq = 0;
   let pingTimer = null;
+  let remoteDescReady = false;
+  let pendingIce = [];
+  let signalQueue = Promise.resolve();
   const dcs = new Map();
 
   function qualityConstraints(preset) {
@@ -209,6 +212,22 @@ const WIN_DESK_HOST_HTML = `<!doctype html>
     }
     sessionId = null;
     seq = 0;
+    remoteDescReady = false;
+    pendingIce = [];
+    signalQueue = Promise.resolve();
+  }
+
+  async function flushPendingIce() {
+    if (!pc || !remoteDescReady || pendingIce.length === 0) return;
+    const queued = pendingIce;
+    pendingIce = [];
+    for (const candidate of queued) {
+      try {
+        await pc.addIceCandidate(candidate);
+      } catch (err) {
+        bridge.notifyState("warn", "ice_add_failed:" + String(err && err.message || err));
+      }
+    }
   }
 
   async function startSession(payload) {
@@ -218,6 +237,7 @@ const WIN_DESK_HOST_HTML = `<!doctype html>
 
     try {
       localStream = await captureSource(payload.sourceId, payload.quality);
+      bridge.notifyState("info", "capture_ready:" + payload.sourceId);
     } catch (err) {
       bridge.notifyState("error", "capture_failed:" + String(err && err.message || err));
       bridge.notifySessionClosed("capture_failed");
@@ -247,6 +267,7 @@ const WIN_DESK_HOST_HTML = `<!doctype html>
     };
     pc.oniceconnectionstatechange = () => {
       const st = pc && pc.iceConnectionState;
+      bridge.notifyState("info", "ice_state:" + String(st));
       if (st === "connected" || st === "completed") {
         bridge.notifyState("live");
         sendSignal("state.update", { sessionState: "live" });
@@ -257,36 +278,54 @@ const WIN_DESK_HOST_HTML = `<!doctype html>
 
     ws = new WebSocket(payload.signalWsUrl);
     ws.onopen = () => {
+      bridge.notifyState("info", "ws_open");
       pingTimer = setInterval(() => sendSignal("ping", {}), 20000);
     };
-    ws.onmessage = async (event) => {
-      try {
-        const msg = JSON.parse(String(event.data));
-        if (!msg || !msg.type) return;
-        if ((msg.type === "sdp.offer" || msg.type === "ice.restart") && msg.payload && typeof msg.payload.sdp === "string") {
-          await pc.setRemoteDescription({ type: "offer", sdp: msg.payload.sdp });
-          for (const t of pc.getTransceivers()) {
-            if (t.sender && t.sender.track && t.sender.track.kind === "video") {
-              preferH264(t);
+    ws.onerror = () => {
+      bridge.notifyState("warn", "ws_error");
+    };
+    ws.onmessage = (event) => {
+      const raw = String(event.data);
+      signalQueue = signalQueue.then(async () => {
+        if (!pc) return;
+        try {
+          const msg = JSON.parse(raw);
+          if (!msg || !msg.type) return;
+          if ((msg.type === "sdp.offer" || msg.type === "ice.restart") && msg.payload && typeof msg.payload.sdp === "string") {
+            bridge.notifyState("info", "rx_" + msg.type);
+            remoteDescReady = false;
+            await pc.setRemoteDescription({ type: "offer", sdp: msg.payload.sdp });
+            remoteDescReady = true;
+            for (const t of pc.getTransceivers()) {
+              if (t.sender && t.sender.track && t.sender.track.kind === "video") {
+                preferH264(t);
+              }
             }
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            sendSignal("sdp.answer", { sdp: answer.sdp || "" });
+            bridge.notifyState("info", "tx_sdp_answer");
+            await flushPendingIce();
+          } else if (msg.type === "ice.candidate" && msg.payload && typeof msg.payload.candidate === "string") {
+            const candidateInit = {
+              candidate: msg.payload.candidate,
+              sdpMid: typeof msg.payload.sdpMid === "string" ? msg.payload.sdpMid : null,
+              sdpMLineIndex: typeof msg.payload.sdpMLineIndex === "number" ? msg.payload.sdpMLineIndex : null,
+            };
+            if (!remoteDescReady) {
+              pendingIce.push(candidateInit);
+            } else {
+              await pc.addIceCandidate(candidateInit);
+            }
+          } else if (msg.type === "session.close" || msg.type === "session.rejected" || msg.type === "session.expired") {
+            const reason = msg.type;
+            cleanup();
+            bridge.notifySessionClosed(reason);
           }
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          sendSignal("sdp.answer", { sdp: answer.sdp || "" });
-        } else if (msg.type === "ice.candidate" && msg.payload && typeof msg.payload.candidate === "string") {
-          await pc.addIceCandidate({
-            candidate: msg.payload.candidate,
-            sdpMid: typeof msg.payload.sdpMid === "string" ? msg.payload.sdpMid : null,
-            sdpMLineIndex: typeof msg.payload.sdpMLineIndex === "number" ? msg.payload.sdpMLineIndex : null,
-          });
-        } else if (msg.type === "session.close" || msg.type === "session.rejected" || msg.type === "session.expired") {
-          const reason = msg.type;
-          cleanup();
-          bridge.notifySessionClosed(reason);
+        } catch (err) {
+          bridge.notifyState("warn", "signal_err:" + String(err && err.message || err));
         }
-      } catch (err) {
-        bridge.notifyState("warn", String(err && err.message || err));
-      }
+      });
     };
     ws.onclose = () => {
       if (sessionId) {
@@ -469,6 +508,7 @@ export class WindowsDeskHostController {
   private connect: WinDeskConnectConfig | null = null;
   private state: string = "disabled";
   private activeSessionId: string | null = null;
+  private joiningSessionId: string | null = null;
   private quality: DeskQualityPreset = "balanced";
   private lastDisplays: ReadonlyArray<WinHelperDisplay> = [];
   private lastWindows: ReadonlyArray<WinHelperWindow> = [];
@@ -677,13 +717,19 @@ export class WindowsDeskHostController {
         } else if (
           session.state === "approved" &&
           session.hostSignalToken &&
-          this.activeSessionId !== session.sessionId
+          this.activeSessionId !== session.sessionId &&
+          this.joiningSessionId !== session.sessionId
         ) {
+          this.joiningSessionId = session.sessionId;
           void this.joinSession({
             sessionId: session.sessionId,
             hostSignalToken: session.hostSignalToken,
             iceServers: session.turnCredentials?.iceServers ?? [],
             ...(session.targetWindowId ? { targetWindowId: session.targetWindowId } : {}),
+          }).finally(() => {
+            if (this.joiningSessionId === session.sessionId) {
+              this.joiningSessionId = null;
+            }
           });
         }
       }
@@ -747,6 +793,8 @@ export class WindowsDeskHostController {
         } else if (payload.state === "track-ended" && this.activeSessionId) {
           // Captured window closed -> automatically fall back to primary physical display.
           void this.switchCapture("display");
+        } else if (payload.state === "info") {
+          this.appendLog("INFO", "win_desk_renderer", { detail: payload.detail ?? "info" });
         } else if (payload.state === "warn" || payload.state === "error") {
           this.appendLog("WARN", "win_desk_renderer", { detail: payload.detail ?? payload.state });
         }
