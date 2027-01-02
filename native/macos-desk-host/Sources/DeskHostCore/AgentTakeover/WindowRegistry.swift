@@ -60,13 +60,14 @@ public final class WindowRegistry: @unchecked Sendable {
         }
 
         let axTrusted = AXIsProcessTrusted()
-        var axStandardByPid: [Int32: (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String])] = [:]
+        var axStandardByPid: [Int32: (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String], frames: [CGWindowID: CGRect])] = [:]
 
-        func inspectAxForPid(_ pid: Int32) -> (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String]) {
+        func inspectAxForPid(_ pid: Int32) -> (ids: Set<CGWindowID>, minimizedIds: Set<CGWindowID>, titles: [CGWindowID: String], frames: [CGWindowID: CGRect]) {
             if let cached = axStandardByPid[pid] { return cached }
             var ids = Set<CGWindowID>()
             var minimizedIds = Set<CGWindowID>()
             var titles: [CGWindowID: String] = [:]
+            var frames: [CGWindowID: CGRect] = [:]
             if axTrusted {
                 let appEl = AXUIElementCreateApplication(pid)
                 AXUIElementSetMessagingTimeout(appEl, 0.2)
@@ -80,6 +81,9 @@ public final class WindowRegistry: @unchecked Sendable {
                                !t.isEmpty {
                                 titles[wid] = t
                             }
+                            if let rect = Self.axFrame(el) {
+                                frames[wid] = rect
+                            }
                             var minRef: CFTypeRef?
                             if AXUIElementCopyAttributeValue(el, kAXMinimizedAttribute as CFString, &minRef) == .success,
                                (minRef as? Bool) == true {
@@ -89,7 +93,7 @@ public final class WindowRegistry: @unchecked Sendable {
                     }
                 }
             }
-            let entry = (ids: ids, minimizedIds: minimizedIds, titles: titles)
+            let entry = (ids: ids, minimizedIds: minimizedIds, titles: titles, frames: frames)
             axStandardByPid[pid] = entry
             return entry
         }
@@ -97,8 +101,6 @@ public final class WindowRegistry: @unchecked Sendable {
         var collected: [(zOrder: Int, info: DeskWindowInfo)] = []
         for win in content.windows {
             guard win.windowLayer == 0,
-                  win.frame.width >= 160,
-                  win.frame.height >= 100,
                   let app = win.owningApplication else {
                 continue
             }
@@ -117,6 +119,19 @@ public final class WindowRegistry: @unchecked Sendable {
             let axInfo = inspectAxForPid(app.processID)
             let isKnownStandardAx = axInfo.ids.contains(win.windowID)
             let resolvedTitle = !rawTitle.isEmpty ? rawTitle : (axInfo.titles[win.windowID] ?? "")
+
+            // Under macOS Stage Manager, side-strip windows report thumbnail bounds (~120x148)
+            // via WindowServer/SCShareableContent while AX still exposes their true logical frame.
+            let effectiveFrame = axInfo.frames[win.windowID] ?? win.frame
+            if !isKnownStandardAx {
+                guard effectiveFrame.width >= 100, effectiveFrame.height >= 80 else {
+                    continue
+                }
+            } else {
+                guard effectiveFrame.width >= 80, effectiveFrame.height >= 60 else {
+                    continue
+                }
+            }
 
             // Drop Electron/Chromium ghost/blank backing windows (e.g. untitled white surface #1916).
             if resolvedTitle.isEmpty && !isKnownStandardAx {
@@ -140,10 +155,10 @@ public final class WindowRegistry: @unchecked Sendable {
                 processId: app.processID,
                 title: resolvedTitle,
                 displayId: primaryDisplayId,
-                x: Double(win.frame.origin.x),
-                y: Double(win.frame.origin.y),
-                width: Double(win.frame.size.width),
-                height: Double(win.frame.size.height),
+                x: Double(effectiveFrame.origin.x),
+                y: Double(effectiveFrame.origin.y),
+                width: Double(effectiveFrame.size.width),
+                height: Double(effectiveFrame.size.height),
                 isMinimized: isMinimized
             )
             let zOrder = zOrderById[win.windowID] ?? Int.max
@@ -335,6 +350,10 @@ public final class WindowRegistry: @unchecked Sendable {
         guard AXUIElementCopyAttributeValue(appElement, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let axWindows = windowsRef as? [AXUIElement] else {
             return nil
+        }
+        if let targetId = CGWindowID(window.windowId),
+           let byId = axWindows.first(where: { Self.axWindowId($0) == targetId }) {
+            return byId
         }
         return axWindows.first { win in
             Self.stringAttr(win, kAXTitleAttribute as String) == window.title
@@ -559,6 +578,24 @@ public final class WindowRegistry: @unchecked Sendable {
             return nil
         }
         return ref as? String
+    }
+
+    private static func axFrame(_ element: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?
+        var sizeRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              let pVal = posRef, let sVal = sizeRef,
+              CFGetTypeID(pVal) == AXValueGetTypeID(),
+              CFGetTypeID(sVal) == AXValueGetTypeID() else {
+            return nil
+        }
+        var pt = CGPoint.zero
+        var sz = CGSize.zero
+        AXValueGetValue(pVal as! AXValue, .cgPoint, &pt)
+        AXValueGetValue(sVal as! AXValue, .cgSize, &sz)
+        guard sz.width > 0 && sz.height > 0 else { return nil }
+        return CGRect(origin: pt, size: sz)
     }
 
     private static func elementOriginY(_ element: AXUIElement) -> Double {

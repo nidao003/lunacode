@@ -819,6 +819,12 @@ public final class DeskHostRuntime: @unchecked Sendable {
                 }
                 do {
                     if mode == "window", let winIdStr = windowId, let winId = CGWindowID(winIdStr) {
+                        // Bring Stage Manager / minimized windows onto screen before capturing so
+                        // ScreenCaptureKit streams the full window instead of a side-strip thumbnail.
+                        if let target = await self.resolveWindowById(winIdStr) {
+                            self.eventInjector.focusWindow(processId: target.processId, windowTitle: target.title)
+                            try? await Task.sleep(nanoseconds: 180_000_000)
+                        }
                         try await self.capturer.startWindowCapture(
                             windowId: winId,
                             preset: preset,
