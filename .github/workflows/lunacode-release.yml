@@ -612,6 +612,14 @@ jobs:
           name: js-bundle
           path: apps
 
+      - name: Ensure Go toolchain for Windows desk helper
+        shell: bash
+        run: |
+          if ! command -v go >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y golang-go
+          fi
+          go version
+
       - name: Build Windows x64 NSIS installer
         shell: bash
         env:

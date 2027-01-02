@@ -236,10 +236,12 @@ export function LunaDeskSettingsCard() {
 
         {!bridge ? (
           <p className="text-muted-foreground">
-            当前为浏览器模式。请在 macOS 的 LunaCode.app 桌面端管理本机被控权限与 LaunchAgent。
+            当前为浏览器模式。请在 macOS 或 Windows 的 LunaCode 桌面端管理本机被控开关与开机自启。
           </p>
         ) : !status?.supported ? (
-          <p className="text-muted-foreground">当前仅支持 macOS 作为被控端，控制端全平台可用。</p>
+          <p className="text-muted-foreground">
+            当前仅支持 macOS / Windows 作为被控端，控制端全平台可用。
+          </p>
         ) : (
           <div className="space-y-2.5">
             <div className="rounded-lg border border-border bg-muted/30 p-2.5 font-mono text-2xs text-foreground">
@@ -400,7 +402,11 @@ export function LunaDeskSettingsCard() {
                   )
                 }
               />
-              <span>启用本机远程桌面被控（luna-desk-host）</span>
+              <span>
+                {status.logPath.includes("desk-host-win.log")
+                  ? "启用本机远程桌面被控（Windows Electron + Win32 助手）"
+                  : "启用本机远程桌面被控（luna-desk-host）"}
+              </span>
             </label>
             <label className="flex cursor-pointer items-center gap-2">
               <input
@@ -421,7 +427,11 @@ export function LunaDeskSettingsCard() {
                 checked={status.config.launchAgentEnabled}
                 onChange={(e) => void updateConfig({ launchAgentEnabled: e.target.checked })}
               />
-              <span>写入开机自启 LaunchAgent（KeepAlive 崩溃自重启）</span>
+              <span>
+                {status.logPath.includes("desk-host-win.log")
+                  ? "开机登录后自动启动 LunaCode（保持 Windows 在线可被控）"
+                  : "写入开机自启 LaunchAgent（KeepAlive 崩溃自重启）"}
+              </span>
             </label>
             <label className="flex cursor-pointer items-center gap-2">
               <input

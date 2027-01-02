@@ -2652,22 +2652,41 @@ export const stageDeskHost = Effect.fn("stageDeskHost")(function* (input: {
   readonly arch: typeof BuildArch.Type;
   readonly verbose: boolean;
 }) {
-  if (input.platform !== "mac") return;
-  const path = yield* Path.Path;
-  yield* runCommand(
-    ChildProcess.make(
-      "node",
-      [
-        path.join(input.repoRoot, "apps/desktop/scripts/build-desk-host.mjs"),
-        "--arch",
-        input.arch,
-        "--output",
-        path.join(input.stageResourcesDir, "desk-host"),
-      ],
-      { cwd: input.repoRoot },
-    ),
-    { label: "build macOS luna-desk-host helper", verbose: input.verbose },
-  );
+  if (input.platform === "mac") {
+    const path = yield* Path.Path;
+    yield* runCommand(
+      ChildProcess.make(
+        "node",
+        [
+          path.join(input.repoRoot, "apps/desktop/scripts/build-desk-host.mjs"),
+          "--arch",
+          input.arch,
+          "--output",
+          path.join(input.stageResourcesDir, "desk-host"),
+        ],
+        { cwd: input.repoRoot },
+      ),
+      { label: "build macOS luna-desk-host helper", verbose: input.verbose },
+    );
+    return;
+  }
+  if (input.platform === "win") {
+    const path = yield* Path.Path;
+    yield* runCommand(
+      ChildProcess.make(
+        "node",
+        [
+          path.join(input.repoRoot, "apps/desktop/scripts/build-win-desk-helper.mjs"),
+          "--arch",
+          input.arch,
+          "--output",
+          path.join(input.stageResourcesDir, "desk-host"),
+        ],
+        { cwd: input.repoRoot },
+      ),
+      { label: "build Windows luna-desk-win-helper.exe", verbose: input.verbose },
+    );
+  }
 });
 
 const generateMacIconSet = Effect.fn("build-desktop-artifact.generateMacIconSet")(function* (
@@ -3040,7 +3059,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
-      ...(platform === "mac" ? MAC_DESK_HOST_EXTRA_RESOURCES : []),
+      ...(platform === "mac" || platform === "win" ? MAC_DESK_HOST_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
       ...(platform === "win" && wslRuntimeBundled ? WSL_RUNTIME_EXTRA_RESOURCES : []),
     ],

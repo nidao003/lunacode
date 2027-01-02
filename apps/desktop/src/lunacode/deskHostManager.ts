@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import * as Electron from "electron";
 
 import { makeIpcMethod } from "../ipc/DesktopIpc.ts";
+import { findWinDeskHelperBinary, WindowsDeskHostController } from "./windowsDeskHost.ts";
 
 export const DESK_LAUNCH_AGENT_LABEL = "com.nidao003.lunacode.deskhost";
 
@@ -231,12 +232,22 @@ function queryHostSocket(
 }
 
 let managedChild: NodeChildProcess.ChildProcess | null = null;
+let windowsHostController: WindowsDeskHostController | null = null;
 // Strictly in Electron main-process memory; never persisted to disk.
 let cachedConnectPayload: {
   readonly connectUrl: string;
   readonly environmentId: string;
   readonly bearerToken: string;
 } | null = null;
+
+function getWindowsHostController(): WindowsDeskHostController {
+  if (!windowsHostController) {
+    const paths = resolveDeskHostPaths();
+    const winLogPath = NodePath.join(paths.stateDir, "desk-host-win.log");
+    windowsHostController = new WindowsDeskHostController(paths.stateDir, winLogPath);
+  }
+  return windowsHostController;
+}
 
 async function syncCachedConnectWithRetry(socketPath: string): Promise<boolean> {
   const payload = cachedConnectPayload;
@@ -283,6 +294,30 @@ async function ensureDeskHostRunning(
 async function readCurrentDeskHostStatus(platform: NodeJS.Platform): Promise<LunaDeskHostStatus> {
   const paths = resolveDeskHostPaths();
   const config = await readDeskHostConfig(paths.configPath);
+  if (platform === "win32") {
+    const controller = getWindowsHostController();
+    if (config.enabled && !controller.getStatus().running) {
+      await controller.applyConfig(config);
+      if (cachedConnectPayload !== null) {
+        await controller.syncConnect(cachedConnectPayload);
+      }
+    }
+    const winStatus = controller.getStatus();
+    return {
+      supported: true,
+      binaryPath: winStatus.binaryPath ?? findWinDeskHelperBinary(),
+      running: winStatus.running,
+      connectConfigured: winStatus.connectConfigured,
+      state: winStatus.state,
+      reasonCode: winStatus.reasonCode,
+      permScreen: true,
+      permAccessibility: true,
+      displayCount: winStatus.displayCount,
+      config,
+      socketPath: "",
+      logPath: NodePath.join(paths.stateDir, "desk-host-win.log"),
+    };
+  }
   const binaryPath = findDeskHostBinary(platform);
   if (platform !== "darwin") {
     return {
@@ -355,6 +390,14 @@ export const setLunaDeskHostConfigIpc = makeIpcMethod({
     return yield* Effect.promise(async () => {
       const paths = resolveDeskHostPaths();
       await writeDeskHostConfigAtomic(paths.configPath, next);
+      if (platform === "win32") {
+        const controller = getWindowsHostController();
+        await controller.applyConfig(next);
+        if (next.enabled && cachedConnectPayload !== null) {
+          await controller.syncConnect(cachedConnectPayload);
+        }
+        return readCurrentDeskHostStatus(platform);
+      }
       const binaryPath = findDeskHostBinary(platform);
       if (platform === "darwin" && binaryPath) {
         if (next.launchAgentEnabled) {
@@ -416,6 +459,17 @@ export const restartLunaDeskHostIpc = makeIpcMethod({
     const paths = resolveDeskHostPaths();
     const config = yield* Effect.promise(() => readDeskHostConfig(paths.configPath));
     const binaryPath = findDeskHostBinary(platform);
+
+    if (platform === "win32") {
+      const controller = getWindowsHostController();
+      yield* Effect.promise(() => controller.applyConfig(config));
+      yield* Effect.promise(() => controller.restart());
+      if (config.enabled && cachedConnectPayload !== null) {
+        const payload = cachedConnectPayload;
+        yield* Effect.promise(() => controller.syncConnect(payload));
+      }
+      return yield* Effect.promise(() => readCurrentDeskHostStatus(platform));
+    }
 
     // Ask any running helper (including externally started or LaunchAgent instances) to exit cleanly.
     yield* Effect.promise(() => queryHostSocket(paths.socketPath, { cmd: "shutdown" }));
@@ -558,6 +612,11 @@ export const syncLunaDeskHostConnectIpc = makeIpcMethod({
       cachedConnectPayload = payload;
       const paths = resolveDeskHostPaths();
       const config = await readDeskHostConfig(paths.configPath);
+      if (platform === "win32") {
+        const controller = getWindowsHostController();
+        await controller.applyConfig(config);
+        return controller.syncConnect(payload);
+      }
       const binaryPath = findDeskHostBinary(platform);
       if (platform === "darwin" && binaryPath && config.enabled) {
         await ensureDeskHostRunning(
